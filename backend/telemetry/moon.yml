@@ -6,6 +6,7 @@ tasks:
     inputs:
       - "src/**/*"
       - "tests/architecture.rs"
+      - "bindings.json"
       - "Cargo.toml"
       # auth-policy-rust embeds the shared Cedar bundle at compile time
       - "/backend/libs/auth-policy-rust/src/**/*"

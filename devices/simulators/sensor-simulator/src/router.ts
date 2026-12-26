@@ -17,7 +17,7 @@ router.get("/control/status", (req, res) => {
   isRunning(simulator, req, res);
 });
 
-router.post("/control/receive", (req, res) => {
+router.post(["/control/receive", "/control/increase", "/control/decrease"], (req, res) => {
   isReceivingAction(req, res);
 });
 

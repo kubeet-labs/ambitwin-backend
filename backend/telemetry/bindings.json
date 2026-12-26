@@ -1,11 +1,11 @@
 {
   "tp-simulator": {
     "increase": {
-      "path": "/control/receive",
+      "path": "/control/increase",
       "fields": { "step": "value" }
     },
     "decrease": {
-      "path": "/control/receive",
+      "path": "/control/decrease",
       "fields": { "step": "value" }
     },
     "setTarget": {

@@ -124,12 +124,13 @@ describe("POST /control/start", () => {
   });
 });
 
-describe("POST /control/receive", () => {
-  it("answers 202", async () => {
-    const response = await request(app)
-      .post("/control/receive")
-      .send({ value: 21 });
+describe("device commands", () => {
+  it.each(["/control/receive", "/control/increase", "/control/decrease"])(
+    "POST %s answers 202",
+    async (path) => {
+      const response = await request(app).post(path).send({ value: 21 });
 
-    expect(response.status).toBe(202);
-  });
+      expect(response.status).toBe(202);
+    },
+  );
 });
