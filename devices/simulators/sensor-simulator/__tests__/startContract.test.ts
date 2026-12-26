@@ -35,6 +35,8 @@ const internals = (simulator: Simulator) =>
     readingsFor(sensors: unknown): Record<string, unknown>[];
   };
 
+const app = express().use(express.json()).use(router);
+
 beforeEach(() => {
   mySimulationBuildings.activeBuildings = [];
 });
@@ -101,8 +103,6 @@ describe("start and stop", () => {
 });
 
 describe("POST /control/start", () => {
-  const app = express().use(express.json()).use(router);
-
   it("refuses the old body that chose its own ingest target", async () => {
     const response = await request(app)
       .post("/control/start")
@@ -121,5 +121,15 @@ describe("POST /control/start", () => {
       .send(bodyFor("any"));
 
     expect(response.status).toBe(200);
+  });
+});
+
+describe("POST /control/receive", () => {
+  it("answers 202", async () => {
+    const response = await request(app)
+      .post("/control/receive")
+      .send({ value: 21 });
+
+    expect(response.status).toBe(202);
   });
 });
