@@ -141,6 +141,7 @@ impl ActionDispatch for HttpDispatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn bindings() -> Bindings {
         serde_json::from_str(
@@ -183,6 +184,16 @@ mod tests {
     fn method_defaults_to_post() {
         assert_eq!(bindings()["tp-simulator"]["setTarget"].method, "POST");
         assert_eq!(bindings()["tp-simulator"]["increase"].method, "PUT");
+    }
+
+    #[test]
+    fn every_action_of_a_driver_has_its_own_method_and_path() {
+        let shipped: Bindings =
+            serde_json::from_str(include_str!("../../../bindings.json")).unwrap();
+        for (driver, actions) in shipped {
+            let requests: HashSet<_> = actions.values().map(|b| (&b.method, &b.path)).collect();
+            assert_eq!(requests.len(), actions.len(), "{driver}");
+        }
     }
 
     #[test]

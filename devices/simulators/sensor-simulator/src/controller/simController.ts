@@ -72,6 +72,6 @@ export const isReceivingAction = async (
   req: Request,
   res: Response,
 ) => {
-  console.log(sanitizeForLog(req.body));
+  console.log(req.path, sanitizeForLog(req.body));
   res.sendStatus(202);
 };
