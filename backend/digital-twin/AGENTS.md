@@ -30,7 +30,8 @@ the failure belongs to the job's status.
 
 **Registration handshake**: twin publishes `building-registration-requested`, telemetry
 answers `building-registration-completed`; `resolve` on that answer is what actually marks
-the upload ready or failed. Topics and payloads come from `twin_schema` and are re-exported
+the upload ready or failed. The request carries the upload's starting `thresholds`: telemetry
+owns them, so they are kept with the upload, never on `Building`. Topics and payloads come from `twin_schema` and are re-exported
 by `adapters/topics.rs` — never write the topic string here.
 
 **The room set is write-once.** Rooms are created by the upload and never edited afterwards:

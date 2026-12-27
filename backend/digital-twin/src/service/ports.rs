@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
+use twin_schema::StartingThresholds;
+
 use crate::domain::{AcceptedUpload, Building, Placement, PlacementChanges, UploadStatus};
 
 #[async_trait]
@@ -37,6 +39,7 @@ pub trait RegistrationEvents: Send + Sync {
     async fn publish_building_registration_request(
         &self,
         building: &Building,
+        thresholds: &StartingThresholds,
     ) -> anyhow::Result<()>;
 }
 

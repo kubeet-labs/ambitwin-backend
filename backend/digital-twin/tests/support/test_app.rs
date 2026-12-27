@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::Router;
+use twin_schema::StartingThresholds;
 use uuid::Uuid;
 
 use digital_twin::adapters::driven::outbound::OutboundConfig;
@@ -25,6 +26,7 @@ impl RegistrationEvents for InstantlyResolvingEvents {
     async fn publish_building_registration_request(
         &self,
         building: &Building,
+        _thresholds: &StartingThresholds,
     ) -> anyhow::Result<()> {
         let _ = self.tx.send(building.id.clone());
         Ok(())

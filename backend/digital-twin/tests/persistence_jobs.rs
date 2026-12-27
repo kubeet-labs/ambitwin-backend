@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
+use twin_schema::StartingThresholds;
 use uuid::Uuid;
 
 mod support;
@@ -61,11 +62,48 @@ async fn finished_at(database: &Database, id: &str) -> Option<mongodb::bson::Bso
         .cloned()
 }
 
+// A room id with a dot or a leading `$` is a field name MongoDB could read as a path or an operator.
+fn thresholds() -> StartingThresholds {
+    serde_json::from_value(serde_json::json!({
+        "building": { "temperature": { "min": 18, "max": 27.5 } },
+        "rooms": {
+            "1.01": { "people_count": { "max": 30 } },
+            "$r": { "people_count": { "max": 5 } },
+        },
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_claimed_upload_carries_the_thresholds_it_was_accepted_with() {
+    let (queue, _) = test_queue().await;
+    enqueued(&queue).await;
+
+    let upload = queue.claim(LEASE).await.unwrap().unwrap();
+
+    assert_eq!(upload.thresholds, thresholds());
+}
+
+#[tokio::test]
+async fn an_upload_queued_before_thresholds_existed_is_still_claimed() {
+    let (queue, database) = test_queue().await;
+    let id = enqueued(&queue).await;
+    raw_collection(&database)
+        .update_one(doc! { "id": &id }, doc! { "$unset": { "thresholds": "" } })
+        .await
+        .unwrap();
+
+    let upload = queue.claim(LEASE).await.unwrap().unwrap();
+
+    assert_eq!(upload.thresholds, StartingThresholds::default());
+}
+
 async fn enqueued(queue: &MongoUploadQueue) -> String {
     let id = Uuid::new_v4().to_string();
     let upload = AcceptedUpload {
         id: id.clone(),
         building: dummy_building(&id),
+        thresholds: thresholds(),
         claims: "tok".to_string(),
     };
     queue.enqueue(&upload).await.unwrap();

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use twin_schema::StartingThresholds;
 
 use crate::domain::identity::{ClaimsPayload, GatewayClaims, Membership};
 use crate::domain::{
@@ -242,6 +243,7 @@ impl DownstreamSync for FakeSync {
 #[derive(Default)]
 pub struct FakeEvents {
     pub published: Mutex<Vec<Building>>,
+    pub thresholds: Mutex<Vec<StartingThresholds>>,
     pub refuse: bool,
 }
 
@@ -250,11 +252,13 @@ impl RegistrationEvents for FakeEvents {
     async fn publish_building_registration_request(
         &self,
         building: &Building,
+        thresholds: &StartingThresholds,
     ) -> anyhow::Result<()> {
         if self.refuse {
             anyhow::bail!("kafka said no");
         }
         self.published.lock().unwrap().push(building.clone());
+        self.thresholds.lock().unwrap().push(thresholds.clone());
         Ok(())
     }
 }

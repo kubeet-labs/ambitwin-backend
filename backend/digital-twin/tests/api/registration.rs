@@ -30,6 +30,29 @@ async fn accepts_an_upload_and_returns_a_tracking_handle() {
 }
 
 #[tokio::test]
+async fn accepts_starting_thresholds_and_refuses_one_that_is_not_a_number() {
+    let app = app().await;
+    for (max, expected) in [
+        (json!(27), StatusCode::ACCEPTED),
+        (json!("hot"), StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let mut payload = mock_building();
+        payload["thresholds"] = json!({ "building": { "temperature": { "max": max } } });
+
+        let res = request(
+            app.clone(),
+            "POST",
+            "/register",
+            Some(&editor_token()),
+            Some(payload),
+        )
+        .await;
+
+        assert_eq!(res.status, expected);
+    }
+}
+
+#[tokio::test]
 async fn refuses_an_upload_from_a_caller_without_an_editing_role() {
     let res = request(
         app().await,

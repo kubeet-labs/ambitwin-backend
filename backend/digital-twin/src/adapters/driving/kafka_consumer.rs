@@ -135,7 +135,7 @@ mod tests {
             Arc::new(FakeEvents::default()),
         );
         provisioning
-            .accept(building(id), &eng_editor())
+            .accept(building(id), Default::default(), &eng_editor())
             .await
             .unwrap();
         store.seed(building(id));

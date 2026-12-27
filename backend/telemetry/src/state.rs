@@ -91,6 +91,10 @@ impl AppState {
             buildings: buildings.clone(),
             clock: clock.clone(),
         });
+        let thresholds = Thresholds {
+            registry: registry.clone(),
+            store: thresholds,
+        };
         Self {
             observations: Observations {
                 sensors: sensors.clone(),
@@ -102,10 +106,7 @@ impl AppState {
                 store: readings,
                 clock,
             },
-            thresholds: Thresholds {
-                registry: registry.clone(),
-                store: thresholds.clone(),
-            },
+            thresholds: thresholds.clone(),
             sensors: Sensors {
                 devices: devices.clone(),
                 store: sensors,
