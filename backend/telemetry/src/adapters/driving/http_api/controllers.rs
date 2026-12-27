@@ -156,6 +156,8 @@ pub async fn contracts(State(state): State<Arc<AppState>>) -> Json<ServiceMetric
                                 name: parameter.name.to_owned(),
                                 r#type: format!("{:?}", parameter.kind),
                                 required: parameter.required,
+                                min: parameter.range.map(|(min, _)| min),
+                                max: parameter.range.map(|(_, max)| max),
                             })
                             .collect(),
                     })

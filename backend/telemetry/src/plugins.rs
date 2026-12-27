@@ -51,7 +51,7 @@ pub fn devices() -> Vec<DeviceKind> {
 mod tests {
     use crate::kernel::devices::DeviceCatalog;
     use crate::kernel::registry::PluginRegistry;
-    use crate::types::plugin::LimitSpec;
+    use crate::types::plugin::{FieldKind, LimitSpec};
     use telemetry_schema::ALERTABLE_METRICS;
 
     #[test]
@@ -71,6 +71,23 @@ mod tests {
         let mut alertable = ALERTABLE_METRICS.to_vec();
         alertable.sort_unstable();
         assert_eq!(limited, alertable);
+    }
+
+    #[test]
+    fn every_number_a_command_takes_has_a_range() {
+        for plugin in super::all() {
+            for action in plugin.actions {
+                for parameter in action.parameters {
+                    assert!(
+                        parameter.kind == FieldKind::NonEmptyString || parameter.range.is_some(),
+                        "{} {} {}",
+                        plugin.key(),
+                        action.name,
+                        parameter.name
+                    );
+                }
+            }
+        }
     }
 
     // where a new building starts; people_count's max comes from each room's capacity

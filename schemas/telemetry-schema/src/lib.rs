@@ -15,6 +15,11 @@ pub struct ActionParameterContract {
     pub name: String,
     pub r#type: String,
     pub required: bool,
+    /// The lowest and highest number accepted, both included. Absent when there is no range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -204,10 +209,16 @@ mod tests {
                 name: "target".to_owned(),
                 r#type: "Finite".to_owned(),
                 required: true,
+                min: Some(10.0),
+                max: None,
             }],
         }];
         let body = serde_json::to_value(&with_action).unwrap();
         assert_eq!(body["actions"][0]["name"], "setTarget");
-        assert_eq!(body["actions"][0]["parameters"][0]["type"], "Finite");
+        let parameter = &body["actions"][0]["parameters"][0];
+        assert_eq!(
+            parameter,
+            &json!({ "name": "target", "type": "Finite", "required": true, "min": 10.0 })
+        );
     }
 }

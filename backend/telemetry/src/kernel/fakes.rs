@@ -436,6 +436,7 @@ static FAKE_ACTIONS: &[ActionSpec] = &[
             name: "target",
             kind: FieldKind::Finite,
             required: true,
+            range: Some((10.0, 30.0)),
         }],
     },
     ActionSpec {
@@ -445,6 +446,7 @@ static FAKE_ACTIONS: &[ActionSpec] = &[
             name: "step",
             kind: FieldKind::Finite,
             required: false,
+            range: Some((0.1, 5.0)),
         }],
     },
 ];
