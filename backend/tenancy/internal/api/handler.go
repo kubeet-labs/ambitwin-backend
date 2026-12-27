@@ -88,6 +88,7 @@ func Mount(r chi.Router, svc *service.Service, internalSecret []byte) {
 	r.Group(func(r chi.Router) {
 		r.Use(authcontracts.RequireSignature(internalSecret))
 		r.Get("/internal/memberships", h.internalMemberships)
+		r.Get("/internal/members", h.internalMembers)
 		r.Post("/internal/provision", h.internalProvision)
 		r.Post("/internal/domains", h.internalCreateDomain)
 	})
@@ -143,6 +144,15 @@ func (h *handler) internalMemberships(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ms)
+}
+
+func (h *handler) internalMembers(w http.ResponseWriter, r *http.Request) {
+	accountIDs, err := h.svc.MemberIDs(r.Context(), r.URL.Query().Get("domain"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, accountIDs)
 }
 
 func (h *handler) internalCreateDomain(w http.ResponseWriter, r *http.Request) {

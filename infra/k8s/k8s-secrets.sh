@@ -85,7 +85,8 @@ apply generic telemetry-db-secret \
 apply generic notification-secret \
     --from-literal=MONGO_URI=mongodb://notification-db:27017/notificationdb \
     --from-literal=VAPID_PUBLIC_KEY="$vapid_public_key" \
-    --from-literal=VAPID_PRIVATE_KEY="$vapid_private_key"
+    --from-literal=VAPID_PRIVATE_KEY="$vapid_private_key" \
+    --from-literal=INTERNAL_SIGNING_SECRET="$internal_signing_secret"
 
 apply generic agent-secret \
     --from-literal=GOOGLE_API_KEY="$google_api_key" \

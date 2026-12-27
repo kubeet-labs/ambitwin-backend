@@ -10,6 +10,7 @@ info:
     - Alert switches are per account, per domain, per metric. The metrics are closed:
       `temperature`, `people_count`, `co2`, `indoor_aqi`, `humidity`.
     - The account always comes from the caller's claims; an `accountName` in a body is ignored.
+    - A push reaches only accounts that belong to the domain when the alert is sent.
     - When rate limiting is on, more than 300 requests a minute from one IP get `429` with an
       empty body.
 

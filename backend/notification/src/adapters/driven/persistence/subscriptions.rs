@@ -34,11 +34,11 @@ impl SubscriptionStore for MongoSubscriptions {
 
     async fn find_by_accounts(
         &self,
-        account_names: &[String],
+        account_ids: &[String],
     ) -> anyhow::Result<Vec<WebPushSubscription>> {
         let cursor = self
             .collection
-            .find(doc! { "accountName": { "$in": account_names } })
+            .find(doc! { "accountId": { "$in": account_ids } })
             .await?;
         Ok(cursor.try_collect().await?)
     }

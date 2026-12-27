@@ -13,21 +13,17 @@ pub struct Preference {
     pub is_subscribed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountPreferences {
-    #[serde(rename = "accountName")]
-    pub account_name: String,
-    #[serde(rename = "domainName")]
+    pub account_id: String,
     pub domain_name: String,
-    #[serde(default)]
     pub preferences: Vec<Preference>,
-    #[serde(rename = "createdAt")]
     pub created_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreferenceUpdate {
-    pub account_name: String,
+    pub account_id: String,
     pub domain_name: String,
     pub notification_type: String,
     pub enabled: bool,
@@ -35,12 +31,12 @@ pub struct PreferenceUpdate {
 
 impl PreferenceUpdate {
     pub fn new(
-        account_name: &str,
+        account_id: &str,
         domain_name: &str,
         notification_type: Option<&str>,
         enabled: bool,
     ) -> Result<Self, DomainError> {
-        if account_name.trim().is_empty() {
+        if account_id.trim().is_empty() {
             return Err(DomainError::Validation(
                 "Invalid authenticated account".to_string(),
             ));
@@ -60,7 +56,7 @@ impl PreferenceUpdate {
             )));
         }
         Ok(PreferenceUpdate {
-            account_name: account_name.to_string(),
+            account_id: account_id.to_string(),
             domain_name: domain_name.to_string(),
             notification_type: notification_type.to_string(),
             enabled,
@@ -88,7 +84,7 @@ pub struct PreferenceRequest {
 impl PreferenceRequest {
     fn explicit(
         &self,
-        account_name: &str,
+        account_id: &str,
         domain_name: &str,
     ) -> Option<Result<Vec<PreferenceUpdate>, DomainError>> {
         let entries = self
@@ -100,7 +96,7 @@ impl PreferenceRequest {
                 .iter()
                 .map(|entry| {
                     PreferenceUpdate::new(
-                        account_name,
+                        account_id,
                         domain_name,
                         entry.notification_type.as_deref(),
                         entry.enabled,
@@ -126,10 +122,10 @@ impl PreferenceRequest {
     /// `/subscribe` rules: no type named means every alertable metric; `enabled` is on unless sent `false`.
     pub fn resolve_lenient(
         &self,
-        account_name: &str,
+        account_id: &str,
         domain_name: &str,
     ) -> Result<Vec<PreferenceUpdate>, DomainError> {
-        if let Some(updates) = self.explicit(account_name, domain_name) {
+        if let Some(updates) = self.explicit(account_id, domain_name) {
             return updates;
         }
         let enabled = self.enabled != Some(false);
@@ -139,7 +135,7 @@ impl PreferenceRequest {
         types
             .into_iter()
             .map(|notification_type| {
-                PreferenceUpdate::new(account_name, domain_name, Some(notification_type), enabled)
+                PreferenceUpdate::new(account_id, domain_name, Some(notification_type), enabled)
             })
             .collect()
     }
@@ -147,7 +143,7 @@ impl PreferenceRequest {
     /// `POST /preferences` rules: `enabled` and a type (one, a list, or per entry) are required.
     pub fn resolve_strict(
         &self,
-        account_name: &str,
+        account_id: &str,
         domain_name: &str,
     ) -> Result<Vec<PreferenceUpdate>, DomainError> {
         let unnamed =
@@ -155,7 +151,7 @@ impl PreferenceRequest {
         if self.preferences.iter().flatten().any(unnamed) {
             return Err(parameter_is_required("type"));
         }
-        if let Some(updates) = self.explicit(account_name, domain_name) {
+        if let Some(updates) = self.explicit(account_id, domain_name) {
             return updates;
         }
         let enabled = self
@@ -167,7 +163,7 @@ impl PreferenceRequest {
         types
             .into_iter()
             .map(|notification_type| {
-                PreferenceUpdate::new(account_name, domain_name, Some(notification_type), enabled)
+                PreferenceUpdate::new(account_id, domain_name, Some(notification_type), enabled)
             })
             .collect()
     }
@@ -362,24 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn preferences_serialise_with_the_field_names_the_frontend_reads() {
-        let payload = serde_json::to_value(AccountPreferences {
-            account_name: "ada".into(),
-            domain_name: "d1".into(),
-            preferences: vec![Preference {
-                notification_type: TEMPERATURE.into(),
-                is_subscribed: true,
-            }],
-            created_at: "2023-11-14T22:13:20.000Z".into(),
-        })
-        .unwrap();
-
-        assert_eq!(payload["domainName"], "d1");
-        assert_eq!(payload["preferences"][0]["notificationType"], "temperature");
-        assert_eq!(payload["preferences"][0]["isSubscribed"], true);
-    }
-
-    #[test]
     fn an_update_entry_must_name_its_type_but_subscribe_defaults_it() {
         let request = request(serde_json::json!({ "preferences": [{ "enabled": true }] }));
         assert!(matches!(
@@ -418,15 +396,5 @@ mod tests {
             request.resolve_lenient("ada", "d1"),
             Err(DomainError::Validation(_))
         ));
-    }
-
-    const WIRE: &str = include_str!("../../../../schemas/fixtures/notification-preferences.json");
-
-    #[test]
-    fn the_fixture_reply_round_trips_byte_for_byte() {
-        let wire: serde_json::Value = serde_json::from_str(WIRE).unwrap();
-        let record = wire["response"]["accountPreferences"][0].clone();
-        let parsed: AccountPreferences = serde_json::from_value(record.clone()).unwrap();
-        assert_eq!(serde_json::to_value(parsed).unwrap(), record);
     }
 }

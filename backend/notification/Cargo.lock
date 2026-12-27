@@ -355,7 +355,7 @@ dependencies = [
 name = "claims-schema"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde",
  "serde_json",
 ]
@@ -1908,6 +1908,7 @@ dependencies = [
  "claims-schema",
  "env_logger",
  "futures",
+ "hmac",
  "http",
  "log",
  "mongodb",
@@ -1918,6 +1919,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "telemetry-schema",
  "time",
  "tokio",

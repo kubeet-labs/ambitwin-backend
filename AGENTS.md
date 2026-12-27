@@ -123,7 +123,7 @@ police: requiring a field is each service's own extractor's call.
 
 **Internal HMAC** (`X-Signature` + `X-Signature-Timestamp`, control-plane hops with no end user): one Go
 implementation in `auth-contracts` — provisioner and claims-gateway `SignRequest`, registry and tenancy
-`RequireSignature`. Signs method, path+query, time (±60 s) and body, so a captured call replays nowhere.
+`RequireSignature` — and one Rust signer, notification's `adapters/driven/tenancy.rs`, pinned to it by `schemas/fixtures/service-signature.json`. Signs method, path+query, time (±60 s) and body, so a captured call replays nowhere.
 Telemetry's device ingest is a separate body-only scheme (`adapters/ingest_auth.rs`, key per building),
 pinned with ap-collector by `schemas/fixtures/internal-signature.json`.
 

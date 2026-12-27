@@ -28,9 +28,9 @@ impl Preferences {
 
     pub async fn of_account(
         &self,
-        account_name: &str,
+        account_id: &str,
     ) -> Result<Vec<AccountPreferences>, DomainError> {
-        Ok(self.preferences.find_by_account(account_name).await?)
+        Ok(self.preferences.find_by_account(account_id).await?)
     }
 
     pub async fn apply(&self, updates: &[PreferenceUpdate]) -> Result<(), DomainError> {

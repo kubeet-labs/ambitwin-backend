@@ -125,7 +125,7 @@ mod tests {
 
     fn subscription(endpoint: String) -> WebPushSubscription {
         WebPushSubscription {
-            account_name: "ada".to_string(),
+            account_id: "ada".to_string(),
             endpoint,
             keys: SubscriptionKeys {
                 p256dh: BROWSER_PUBLIC_KEY.to_string(),

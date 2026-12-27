@@ -19,7 +19,7 @@ fn subscription(account: &str, endpoint: &str) -> WebPushSubscription {
 
 fn update(account: &str, domain: &str, kind: &str, enabled: bool) -> PreferenceUpdate {
     PreferenceUpdate {
-        account_name: account.into(),
+        account_id: account.into(),
         domain_name: domain.into(),
         notification_type: kind.into(),
         enabled,
@@ -153,7 +153,7 @@ async fn reading_preferences_returns_only_that_accounts_records() {
 
     let stored = preferences.find_by_account("ada").await.unwrap();
     assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].account_name, "ada");
+    assert_eq!(stored[0].account_id, "ada");
 }
 
 #[tokio::test]
@@ -237,4 +237,48 @@ async fn temperature_subscribers_get_each_new_metric_switched_on_exactly_once() 
     preferences.switch_on_new_metrics_once().await.unwrap();
 
     assert!(subscribed(&preferences, "co2").await.is_empty());
+}
+
+#[tokio::test]
+async fn records_known_only_by_name_are_dropped_with_their_unique_index() {
+    use mongodb::IndexModel;
+    use mongodb::bson::{Document, doc};
+    use notification::adapters::driven::persistence::db;
+
+    let database = common::fresh_database("notification_names_").await;
+    let records = database.collection::<Document>(db::NOTIFICATION_SUBSCRIPTIONS);
+    records.drop().await.unwrap();
+    records
+        .create_index(
+            IndexModel::builder()
+                .keys(doc! { "accountName": 1, "domainName": 1 })
+                .options(
+                    mongodb::options::IndexOptions::builder()
+                        .unique(true)
+                        .build(),
+                )
+                .build(),
+        )
+        .await
+        .unwrap();
+    for name in ["Ada", "Grace"] {
+        records
+            .insert_one(doc! { "accountName": name, "domainName": "eng", "preferences": [] })
+            .await
+            .unwrap();
+    }
+
+    let base =
+        std::env::var("MONGO_URI").unwrap_or_else(|_| "mongodb://localhost:27017".to_string());
+    let uri = format!("{}/{}", base.trim_end_matches('/'), database.name());
+    let preferences = MongoPreferences::new(&db::connect(&uri).await.unwrap());
+
+    assert_eq!(records.count_documents(doc! {}).await.unwrap(), 0);
+    for account in ["ada", "grace"] {
+        preferences
+            .set(&update(account, "eng", "temperature", true))
+            .await
+            .unwrap();
+    }
+    assert_eq!(records.count_documents(doc! {}).await.unwrap(), 2);
 }

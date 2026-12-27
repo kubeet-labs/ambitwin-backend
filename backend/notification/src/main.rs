@@ -9,6 +9,7 @@ use notification::adapters::driven::persistence::preferences::MongoPreferences;
 use notification::adapters::driven::persistence::subscriptions::MongoSubscriptions;
 use notification::adapters::driven::push::WebPushSender;
 use notification::adapters::driven::redis_bus::RedisBus;
+use notification::adapters::driven::tenancy::TenancyDirectory;
 use notification::adapters::driven::twin::TwinDirectory;
 use notification::adapters::driving::alert_listener;
 use notification::build_router;
@@ -49,10 +50,14 @@ async fn main() {
     let mongo_uri = env_or("MONGO_URI", "mongodb://localhost:27017/notificationdb");
     let redis_url = env_or("REDIS_URL", "redis://localhost:6379");
     let twin_url = env_or("DIGITAL_TWIN_URL", "http://localhost:3000");
+    let tenancy_url = env_or("TENANCY_URL", "http://localhost:3000");
+    let signing_secret = env::var("INTERNAL_SIGNING_SECRET").unwrap_or_default();
     let brokers = env_or("KAFKA_BROKERS", "kafka:9092");
     let vapid_public_key = env::var("VAPID_PUBLIC_KEY").unwrap_or_default();
     let vapid_private_key = env::var("VAPID_PRIVATE_KEY").unwrap_or_default();
 
+    let members = TenancyDirectory::new(tenancy_url, signing_secret)
+        .expect("Failed to set up the tenancy client");
     let database = db::connect(&mongo_uri)
         .await
         .expect("Failed to connect to MongoDB");
@@ -80,6 +85,7 @@ async fn main() {
         bus.clone(),
         bus,
         Arc::new(TwinDirectory::new(twin_url)),
+        Arc::new(members),
         push,
         Arc::new(SystemClock),
     ));

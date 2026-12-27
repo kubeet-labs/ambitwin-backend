@@ -12,6 +12,8 @@ services:
       - REDIS_URL=redis://redis:6379
       - MONGO_URI=mongodb://notification-db:27017/notificationdb
       - DIGITAL_TWIN_URL=http://digital-twin:3000
+      - TENANCY_URL=http://tenancy:3000
+      - INTERNAL_SIGNING_SECRET=${INTERNAL_SIGNING_SECRET}
       - KAFKA_BROKERS=kafka:9092
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -7,7 +8,7 @@ use crate::domain::{
     COOLDOWN_SECONDS, Notification, Severity, breach_cooldown_key, breach_message,
     breach_push_title, notification,
 };
-use crate::service::ports::{Clock, Cooldown, DomainDirectory, NotificationBus};
+use crate::service::ports::{Clock, Cooldown, DomainDirectory, MemberDirectory, NotificationBus};
 use crate::service::push::Push;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub struct Alerts {
     bus: Arc<dyn NotificationBus>,
     cooldown: Arc<dyn Cooldown>,
     domain_directory: Arc<dyn DomainDirectory>,
+    member_directory: Arc<dyn MemberDirectory>,
     push: Arc<Push>,
     clock: Arc<dyn Clock>,
     sent_count: AtomicU64,
@@ -47,6 +49,7 @@ impl Alerts {
         bus: Arc<dyn NotificationBus>,
         cooldown: Arc<dyn Cooldown>,
         domain_directory: Arc<dyn DomainDirectory>,
+        member_directory: Arc<dyn MemberDirectory>,
         push: Arc<Push>,
         clock: Arc<dyn Clock>,
     ) -> Self {
@@ -54,6 +57,7 @@ impl Alerts {
             bus,
             cooldown,
             domain_directory,
+            member_directory,
             push,
             clock,
             sent_count: AtomicU64::new(0),
@@ -98,7 +102,19 @@ impl Alerts {
             }
         };
 
-        let outcome = if domains.is_empty() {
+        // all looked up before anything is sent, so a retry never repeats half an alert
+        let mut audiences = Vec::with_capacity(domains.len());
+        for domain_name in domains {
+            match self.member_directory.members_of(&domain_name).await {
+                Ok(members) => audiences.push((domain_name, members)),
+                Err(e) => {
+                    log::error!("[Event] Failed to list the members of {domain_name}: {e:?}");
+                    return BreachOutcome::Failed;
+                }
+            }
+        }
+
+        let outcome = if audiences.is_empty() {
             // A message with no domain would reach every tenant's browser, so it is dropped.
             log::error!(
                 "[Event] {label} alert for building {building} belongs to no domain, dropped. Alert: {message}",
@@ -106,7 +122,7 @@ impl Alerts {
             );
             BreachOutcome::Unroutable
         } else {
-            self.deliver(&domains, &alert, &message).await;
+            self.deliver(&audiences, &alert, &message).await;
             BreachOutcome::Delivered
         };
 
@@ -116,10 +132,15 @@ impl Alerts {
         outcome
     }
 
-    /// Publishes one bell message per domain and pushes it to that domain's subscribers of the metric.
-    async fn deliver(&self, domains: &[String], alert: &AlertEvent, message: &str) {
+    /// Publishes one bell message per domain and pushes it to the members subscribed to the metric.
+    async fn deliver(
+        &self,
+        audiences: &[(String, HashSet<String>)],
+        alert: &AlertEvent,
+        message: &str,
+    ) {
         let title = breach_push_title(alert);
-        for domain_name in domains {
+        for (domain_name, members) in audiences {
             let now = self.clock.now_millis();
             // the counter keeps ids apart when several messages share a millisecond
             let id = format!("{now}-{}", self.sent_count.fetch_add(1, Ordering::Relaxed));
@@ -128,7 +149,9 @@ impl Alerts {
                 ..notification(id, now, Severity::Danger, &title, message, domain_name)
             };
             self.publish(&sent).await;
-            self.push.to_domain(&sent, domain_name, &alert.metric).await;
+            self.push
+                .to_domain(&sent, domain_name, &alert.metric, members)
+                .await;
         }
     }
 
@@ -157,7 +180,7 @@ mod tests {
     };
     use crate::service::fakes::{
         FrozenClock, InMemoryCooldown, InMemoryPreferences, InMemorySubscriptions, RecordingBus,
-        RecordingSender, StubDirectory,
+        RecordingSender, StubDirectory, StubMembers,
     };
 
     const NOW: i64 = 1_700_000_000_000;
@@ -175,6 +198,10 @@ mod tests {
     }
 
     fn fixture_at(directory: StubDirectory, now: i64) -> Fixture {
+        fixture_with(directory, StubMembers(Some(vec!["ada"])), now)
+    }
+
+    fn fixture_with(directory: StubDirectory, members: StubMembers, now: i64) -> Fixture {
         let subscriptions = Arc::new(InMemorySubscriptions::default());
         let preferences = Arc::new(InMemoryPreferences::default());
         let sender = Arc::new(RecordingSender::default());
@@ -183,7 +210,7 @@ mod tests {
         let directory = Arc::new(directory);
 
         *preferences.records.lock().unwrap() = vec![AccountPreferences {
-            account_name: "ada".to_string(),
+            account_id: "ada".to_string(),
             domain_name: "domain-a".to_string(),
             preferences: vec![Preference {
                 notification_type: TEMPERATURE.to_string(),
@@ -196,7 +223,7 @@ mod tests {
             .lock()
             .unwrap()
             .push(WebPushSubscription {
-                account_name: "ada".to_string(),
+                account_id: "ada".to_string(),
                 endpoint: "https://push/ada".to_string(),
                 keys: SubscriptionKeys {
                     p256dh: "p".to_string(),
@@ -210,6 +237,7 @@ mod tests {
                 bus.clone(),
                 cooldown.clone(),
                 directory.clone(),
+                Arc::new(members),
                 push,
                 Arc::new(FrozenClock(now)),
             ),
@@ -431,6 +459,31 @@ mod tests {
         assert_eq!(outcome, BreachOutcome::Failed);
         assert!(published(&fixture).is_empty());
         assert!(fixture.sender.sent.lock().unwrap().is_empty());
+        assert!(fixture.cooldown.started.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn someone_who_left_the_domain_gets_no_push_though_their_choice_is_still_stored() {
+        let directory = StubDirectory::returning("b1", &["domain-a"]);
+        let fixture = fixture_with(directory, StubMembers(Some(vec!["grace"])), NOW);
+
+        let outcome = fixture.alerts.on_breach(&breach()).await;
+
+        assert_eq!(outcome, BreachOutcome::Delivered);
+        assert_eq!(published(&fixture).len(), 1);
+        assert!(fixture.sender.endpoints().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_members_fail_the_alert_send_nothing_and_leave_the_cooldown_unarmed() {
+        let directory = StubDirectory::returning("b1", &["domain-a"]);
+        let fixture = fixture_with(directory, StubMembers(None), NOW);
+
+        let outcome = fixture.alerts.on_breach(&breach()).await;
+
+        assert_eq!(outcome, BreachOutcome::Failed);
+        assert!(published(&fixture).is_empty());
+        assert!(fixture.sender.endpoints().is_empty());
         assert!(fixture.cooldown.started.lock().unwrap().is_empty());
     }
 

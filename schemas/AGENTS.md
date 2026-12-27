@@ -28,6 +28,9 @@ timestamp, not a body) with its building's device key.
 Telemetry builds and verifies them in Rust, ap-collector parses and signs them in Python. Neither
 carries a router login: those stay on the site.
 
+**`fixtures/service-signature.json`**: one signed service-to-service call. Go's `auth-contracts` signs and
+verifies them, notification signs in Rust; both tests must compute the same signature.
+
 **`fixtures/connected-devices.json`**: a building's connected devices, the sum of its rooms'
 `totalDeviceCount` at its newest report. Telemetry is the only Rust party, so the type stays in
 telemetry; the frontend binds the fixture in `src/utils/dashboard/connectedDevices.spec.ts`.

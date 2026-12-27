@@ -345,6 +345,19 @@ func isLastManager(members []store.Membership, accountID string) bool {
 	return isManager && managers <= 1
 }
 
+// MemberIDs lists the account ids that belong to the domain now; nobody belongs to an unknown one.
+func (s *Service) MemberIDs(ctx context.Context, domainName string) ([]string, error) {
+	_, members, err := s.domainMembers(ctx, domainName)
+	if err != nil && !errors.Is(err, ErrDomainNotFound) {
+		return nil, err
+	}
+	accountIDs := make([]string, len(members))
+	for i, m := range members {
+		accountIDs[i] = m.AccountID
+	}
+	return accountIDs, nil
+}
+
 func (s *Service) MembershipsFor(ctx context.Context, accountID string) ([]authcontracts.Membership, error) {
 	rows, err := s.store.MembershipsFor(ctx, accountID)
 	if err != nil {
