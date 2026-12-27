@@ -5,6 +5,7 @@ use mongodb::Collection;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
 use serde::{Deserialize, Serialize};
+use twin_schema::StartingThresholds;
 
 use crate::domain::{AcceptedUpload, Building, UploadStatus};
 use crate::service::ports::UploadQueue;
@@ -19,6 +20,9 @@ const FINISHED_RETENTION: Duration = Duration::from_secs(3600);
 struct PendingUpload {
     id: String,
     building: Building,
+    // An upload queued by an older version has none.
+    #[serde(default)]
+    thresholds: StartingThresholds,
     claims: String,
     status: UploadStatus,
     leased_until: Option<DateTime>,
@@ -32,6 +36,7 @@ impl PendingUpload {
         Self {
             id: upload.id.clone(),
             building: upload.building.clone(),
+            thresholds: upload.thresholds.clone(),
             claims: upload.claims.clone(),
             status: UploadStatus::Pending,
             leased_until: None,
@@ -47,6 +52,7 @@ impl From<PendingUpload> for AcceptedUpload {
         Self {
             id: job.id,
             building: job.building,
+            thresholds: job.thresholds,
             claims: job.claims,
         }
     }
@@ -177,6 +183,7 @@ mod tests {
         let upload = AcceptedUpload {
             id: "u1".to_string(),
             building: building("b1"),
+            thresholds: StartingThresholds::default(),
             claims: "tok".to_string(),
         };
 
@@ -193,6 +200,7 @@ mod tests {
         let upload = AcceptedUpload {
             id: "u1".to_string(),
             building: building("b1"),
+            thresholds: StartingThresholds::default(),
             claims: "tok".to_string(),
         };
         let job = PendingUpload::accepted(&upload);

@@ -2,6 +2,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
+use twin_schema::StartingThresholds;
 use uuid::Uuid;
 
 use crate::domain::identity::GatewayClaims;
@@ -51,6 +52,8 @@ pub struct RegisterBuildingRequest {
     pub rooms: Vec<RoomWireInput>,
     #[serde(default)]
     pub domains: Vec<String>,
+    #[serde(default)]
+    pub thresholds: StartingThresholds,
 }
 
 pub async fn add_building(
@@ -70,7 +73,10 @@ pub async fn add_building(
         rooms,
         domains: body.domains,
     };
-    let handle = state.provisioning.accept(building, &claims).await?;
+    let handle = state
+        .provisioning
+        .accept(building, body.thresholds, &claims)
+        .await?;
 
     Ok((
         StatusCode::ACCEPTED,

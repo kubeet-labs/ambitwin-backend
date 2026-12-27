@@ -87,6 +87,15 @@ components:
           description: Colour for the 3D viewer. Omitted when not set.
           example: "#4ade80"
 
+    MetricLimits:
+      type: object
+      description: One place's limits by metric, for example `{"temperature":{"min":18,"max":27}}`.
+      additionalProperties:
+        type: object
+        properties:
+          min: { type: number }
+          max: { type: number }
+
     RoomInput:
       type: object
       required: [id, position, dimensions]
@@ -162,6 +171,9 @@ paths:
       description: |
         Needs an editing role in **every** listed domain. The upload is stored and answered at
         once; the building appears only after the worker has registered it with telemetry.
+
+        `thresholds` are the alert limits the building starts with. telemetry checks them all
+        before storing any: one it refuses turns the upload `failed` and removes the building.
       requestBody:
         required: true
         content:
@@ -178,9 +190,20 @@ paths:
                   type: array
                   minItems: 1
                   items: { type: string }
+                thresholds:
+                  type: object
+                  properties:
+                    building: { $ref: "#/components/schemas/MetricLimits" }
+                    rooms:
+                      type: object
+                      description: By room id. A limit a room leaves out falls back to the building's.
+                      additionalProperties: { $ref: "#/components/schemas/MetricLimits" }
             example:
               name: "Engineering Block"
               domains: ["acme"]
+              thresholds:
+                building: { temperature: { min: 18, max: 27 } }
+                rooms: { "G-Room-001": { people_count: { max: 30 } } }
               rooms:
                 - id: "G-Room-001"
                   name: "Ground Floor Lab"

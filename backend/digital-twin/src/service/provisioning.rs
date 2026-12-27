@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use twin_schema::StartingThresholds;
+
 use crate::domain::identity::GatewayClaims;
 use crate::domain::{AcceptedUpload, Building, DomainError, UploadStatus};
 use crate::service::authz;
@@ -32,6 +34,7 @@ impl Provisioning {
     pub async fn accept(
         &self,
         building: Building,
+        thresholds: StartingThresholds,
         claims: &GatewayClaims,
     ) -> Result<String, DomainError> {
         if building.domains.is_empty() {
@@ -48,6 +51,7 @@ impl Provisioning {
         let upload = AcceptedUpload {
             id: building.id.clone(),
             building,
+            thresholds,
             claims: claims.raw.clone(),
         };
         self.queue.enqueue(&upload).await?;
@@ -76,7 +80,7 @@ impl Provisioning {
     async fn provision(&self, upload: &AcceptedUpload) -> Result<(), DomainError> {
         self.buildings.upsert(&upload.building).await?;
         self.events
-            .publish_building_registration_request(&upload.building)
+            .publish_building_registration_request(&upload.building, &upload.thresholds)
             .await?;
         self.downstream
             .init_preferences(&upload.building.id, &upload.claims)
@@ -88,7 +92,7 @@ impl Provisioning {
         let building = find_building(&*self.buildings, id).await?;
         authz::require_edit(claims, &building)?;
         self.events
-            .publish_building_registration_request(&building)
+            .publish_building_registration_request(&building, &StartingThresholds::default())
             .await?;
         Ok(())
     }
@@ -167,7 +171,7 @@ mod tests {
 
         let handle = h
             .provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
 
@@ -200,7 +204,9 @@ mod tests {
             (claims_with(vec![("eng", "business_admin")]), two_domains),
         ] {
             assert!(matches!(
-                h.provisioning.accept(upload, &claims).await,
+                h.provisioning
+                    .accept(upload, StartingThresholds::default(), &claims)
+                    .await,
                 Err(DomainError::Forbidden(_))
             ));
         }
@@ -223,7 +229,9 @@ mod tests {
         };
 
         assert!(matches!(
-            h.provisioning.accept(orphan, &eng_editor()).await,
+            h.provisioning
+                .accept(orphan, StartingThresholds::default(), &eng_editor())
+                .await,
             Err(DomainError::Validation(_))
         ));
     }
@@ -232,7 +240,7 @@ mod tests {
     async fn provisioning_stores_the_twin_and_tells_downstream() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
 
@@ -260,10 +268,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_starting_thresholds_reach_telemetry_with_the_request_and_a_resync_sends_none() {
+        let h = harness();
+        let thresholds: StartingThresholds = serde_json::from_value(serde_json::json!({
+            "building": { "temperature": { "max": 27 } },
+            "rooms": { "r1": { "people_count": { "max": 30 } } },
+        }))
+        .unwrap();
+        h.provisioning
+            .accept(building("b1"), thresholds.clone(), &eng_editor())
+            .await
+            .unwrap();
+
+        h.provisioning.provision_next(LEASE).await.unwrap();
+        h.provisioning.resync("b1", &eng_editor()).await.unwrap();
+
+        assert_eq!(
+            *h.events.thresholds.lock().unwrap(),
+            [thresholds, StartingThresholds::default()],
+            "a resync must not overwrite limits edited since the upload"
+        );
+    }
+
+    #[tokio::test]
     async fn resolving_ready_is_what_actually_marks_the_upload_ready() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
         h.provisioning.provision_next(LEASE).await.unwrap();
@@ -280,7 +311,7 @@ mod tests {
     async fn resolving_with_an_error_marks_the_upload_failed() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
         h.provisioning.provision_next(LEASE).await.unwrap();
@@ -305,7 +336,7 @@ mod tests {
     async fn redelivering_the_same_resolution_is_a_no_op() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
         h.provisioning.provision_next(LEASE).await.unwrap();
@@ -323,7 +354,7 @@ mod tests {
     async fn resolving_reports_elapsed_time_only_on_the_first_resolution() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
         h.provisioning.provision_next(LEASE).await.unwrap();
@@ -355,7 +386,7 @@ mod tests {
             ..FakeEvents::default()
         });
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
 
@@ -381,6 +412,7 @@ mod tests {
         let upload = AcceptedUpload {
             id: "b1".to_string(),
             building: building("b1"),
+            thresholds: StartingThresholds::default(),
             claims: "tok".to_string(),
         };
         h.queue.enqueue(&upload).await.unwrap();
@@ -453,7 +485,7 @@ mod tests {
     async fn a_failure_arriving_after_the_upload_was_resolved_leaves_the_twin_alone() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
         h.provisioning.provision_next(LEASE).await.unwrap();
@@ -481,7 +513,7 @@ mod tests {
     async fn a_retried_failure_finishes_the_delete() {
         let h = harness();
         h.provisioning
-            .accept(building("b1"), &eng_editor())
+            .accept(building("b1"), StartingThresholds::default(), &eng_editor())
             .await
             .unwrap();
         h.provisioning.provision_next(LEASE).await.unwrap();

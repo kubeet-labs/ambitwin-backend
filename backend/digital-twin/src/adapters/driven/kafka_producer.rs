@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use rdkafka::ClientConfig;
 use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, TopicReplication};
 use rdkafka::producer::{FutureProducer, FutureRecord};
-use twin_schema::{RegistrationRequest, RegistrationRoom};
+use twin_schema::{RegistrationRequest, RegistrationRoom, StartingThresholds};
 
 // max wait in the local send queue, not the broker ack
 const PRODUCE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -57,6 +57,7 @@ impl RegistrationEvents for KafkaEventProducer {
     async fn publish_building_registration_request(
         &self,
         building: &Building,
+        thresholds: &StartingThresholds,
     ) -> anyhow::Result<()> {
         let payload = serde_json::to_string(&RegistrationRequest {
             building_id: Some(building.id.clone()),
@@ -70,6 +71,7 @@ impl RegistrationEvents for KafkaEventProducer {
                     name: normalize_room_name(Some(&room.name), &room.id),
                 })
                 .collect(),
+            thresholds: thresholds.clone(),
         })
         .expect("a registration request always serialises");
 

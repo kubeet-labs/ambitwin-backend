@@ -4,6 +4,7 @@ use crate::kernel::ports::{
     Fanout, ReadingStore, RegistrationEvents, SensorStore, SimulatorControl, ThresholdStore,
 };
 use crate::kernel::registry::PluginRegistry;
+use crate::kernel::thresholds::Thresholds;
 use crate::types::building::RegisteredBuilding;
 use crate::types::event::AlertPayload;
 use crate::types::plugin::{
@@ -31,6 +32,16 @@ const FAKE_DESCRIPTOR: MetricDescriptor = MetricDescriptor {
     },
     aggregation: Aggregation::Average,
 };
+
+/// The thresholds use case over this store, knowing the metrics `fake` and `temperature`.
+pub fn fake_thresholds(store: Arc<FakeThresholds>) -> Thresholds {
+    Thresholds {
+        registry: Arc::new(
+            PluginRegistry::new(vec![fake_metric("fake"), fake_metric("temperature")]).unwrap(),
+        ),
+        store,
+    }
+}
 
 /// A metric with every limit end and two actions, under any key.
 /// An `Ingest` over these metrics and this readings store; every other port is a default fake.

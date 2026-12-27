@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use twin_schema::StartingThresholds;
 
 use super::Building;
 
@@ -6,6 +7,8 @@ use super::Building;
 pub struct AcceptedUpload {
     pub id: String,
     pub building: Building,
+    /// Telemetry owns them, so they travel with the upload and never with the building.
+    pub thresholds: StartingThresholds,
     pub claims: String,
 }
 

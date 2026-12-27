@@ -15,6 +15,19 @@ pub struct RegistrationRoom {
     pub name: String,
 }
 
+/// One place's limits: metric, then `min` or `max`.
+pub type MetricLimits = BTreeMap<String, BTreeMap<String, f64>>;
+
+/// The alert limits a new building starts with.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StartingThresholds {
+    #[serde(default)]
+    pub building: MetricLimits,
+    /// By room id; a limit a room leaves out falls back to the building's.
+    #[serde(default)]
+    pub rooms: BTreeMap<String, MetricLimits>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistrationRequest {
@@ -26,6 +39,9 @@ pub struct RegistrationRequest {
     pub max_temperature: Option<f64>,
     #[serde(default, deserialize_with = "usable_rooms")]
     pub rooms: Vec<RegistrationRoom>,
+    /// Empty leaves the building's stored limits as they are.
+    #[serde(default)]
+    pub thresholds: StartingThresholds,
 }
 
 fn usable_rooms<'de, D>(deserializer: D) -> Result<Vec<RegistrationRoom>, D::Error>
@@ -128,6 +144,13 @@ mod tests {
         serde_json::from_value(raw).expect("payload parses")
     }
 
+    fn limits(metric: &str, end: &str, value: f64) -> MetricLimits {
+        BTreeMap::from([(
+            metric.to_string(),
+            BTreeMap::from([(end.to_string(), value)]),
+        )])
+    }
+
     #[test]
     fn the_request_wire_shape_is_camel_case() {
         let encoded = serde_json::to_value(RegistrationRequest {
@@ -138,6 +161,10 @@ mod tests {
                 id: "r1".to_string(),
                 name: "Lobby".to_string(),
             }],
+            thresholds: StartingThresholds {
+                building: limits("temperature", "max", 27.0),
+                rooms: BTreeMap::from([("r1".to_string(), limits("people_count", "max", 30.0))]),
+            },
         })
         .unwrap();
 
@@ -148,12 +175,16 @@ mod tests {
                 "name": "HQ",
                 "maxTemperature": 26.5,
                 "rooms": [{ "id": "r1", "name": "Lobby" }],
+                "thresholds": {
+                    "building": { "temperature": { "max": 27.0 } },
+                    "rooms": { "r1": { "people_count": { "max": 30.0 } } },
+                },
             }),
         );
     }
 
     #[test]
-    fn what_the_producer_publishes_today_still_parses() {
+    fn a_request_published_before_thresholds_existed_still_parses() {
         let parsed = request(json!({
             "buildingId": "b1",
             "name": "HQ",
@@ -163,6 +194,7 @@ mod tests {
         assert_eq!(parsed.building_id.as_deref(), Some("b1"));
         assert_eq!(parsed.name, "HQ");
         assert_eq!(parsed.max_temperature, None);
+        assert_eq!(parsed.thresholds, StartingThresholds::default());
         assert_eq!(parsed.rooms.len(), 2);
         assert_eq!(parsed.rooms[1].name, "Lab");
     }

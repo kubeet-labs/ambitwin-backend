@@ -58,14 +58,14 @@ impl MessageHandler for Registration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::fakes::{FakeBuildings, FakeEvents, FakeThresholds};
-    use crate::kernel::ports::{BuildingStore, RegistrationEvents, ThresholdStore};
+    use crate::kernel::fakes::{FakeBuildings, FakeEvents, fake_thresholds};
+    use crate::kernel::ports::{BuildingStore, RegistrationEvents};
 
     fn registration(events: FakeEvents) -> (Registration, Arc<FakeEvents>) {
         let events = Arc::new(events);
         let registration = Registration {
             buildings: Arc::new(FakeBuildings::default()) as Arc<dyn BuildingStore>,
-            thresholds: Arc::new(FakeThresholds::default()) as Arc<dyn ThresholdStore>,
+            thresholds: fake_thresholds(Arc::default()),
             events: events.clone() as Arc<dyn RegistrationEvents>,
         };
         (registration, events)

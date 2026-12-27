@@ -1,4 +1,5 @@
-use crate::kernel::ports::{BuildingStore, RegistrationEvents, ThresholdStore};
+use crate::kernel::ports::{BuildingStore, RegistrationEvents};
+use crate::kernel::thresholds::Thresholds;
 use crate::types::building::{RegisteredBuilding, Room};
 use crate::types::error::DomainError;
 use crate::types::plugin::MAX;
@@ -6,11 +7,11 @@ use crate::types::threshold::Bounds;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
-use twin_schema::RegistrationRequest;
+use twin_schema::{RegistrationRequest, StartingThresholds};
 
 pub struct Registration {
     pub buildings: Arc<dyn BuildingStore>,
-    pub thresholds: Arc<dyn ThresholdStore>,
+    pub thresholds: Thresholds,
     pub events: Arc<dyn RegistrationEvents>,
 }
 
@@ -27,11 +28,16 @@ impl Registration {
         // Postgres refuses NUL in text, and a store error is retried, so it would block the topic.
         if std::iter::once(&request.name)
             .chain(request.rooms.iter().flat_map(|room| [&room.id, &room.name]))
+            .chain(request.thresholds.rooms.keys())
             .any(|text| text.contains('\0'))
         {
             return Err(DomainError::Validation(
                 "name, rooms: must not contain a NUL character.".to_owned(),
             ));
+        }
+        let limits = limit_rows(request.thresholds);
+        for (_, metric, bounds) in &limits {
+            self.thresholds.check(metric, bounds)?;
         }
 
         self.buildings
@@ -53,7 +59,14 @@ impl Registration {
             let mut patch = Bounds::new();
             patch.insert(MAX.to_owned(), max_temperature.into());
             self.thresholds
+                .store
                 .upsert(building_id, None, "temperature", &patch)
+                .await?;
+        }
+        for (room_id, metric, bounds) in &limits {
+            self.thresholds
+                .store
+                .upsert(building_id, room_id.as_deref(), metric, bounds)
                 .await?;
         }
 
@@ -78,10 +91,32 @@ impl Registration {
     }
 }
 
+/// One row per limited metric; no room id means the building's own limit.
+fn limit_rows(thresholds: StartingThresholds) -> Vec<(Option<String>, String, Bounds)> {
+    std::iter::once((None, thresholds.building))
+        .chain(
+            thresholds
+                .rooms
+                .into_iter()
+                .map(|(room_id, limits)| (Some(room_id), limits)),
+        )
+        .flat_map(|(room_id, limits)| {
+            limits.into_iter().map(move |(metric, ends)| {
+                let bounds = ends
+                    .into_iter()
+                    .map(|(end, value)| (end, value.into()))
+                    .collect();
+                (room_id.clone(), metric, bounds)
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::fakes::{FakeBuildings, FakeEvents, FakeThresholds};
+    use crate::kernel::fakes::{FakeBuildings, FakeEvents, FakeThresholds, fake_thresholds};
+    use crate::kernel::ports::ThresholdStore;
     use serde_json::json;
 
     struct Harness {
@@ -97,7 +132,7 @@ mod tests {
         let events = Arc::new(FakeEvents::default());
         let registration = Registration {
             buildings: buildings.clone() as Arc<dyn BuildingStore>,
-            thresholds: thresholds.clone() as Arc<dyn ThresholdStore>,
+            thresholds: fake_thresholds(thresholds.clone()),
             events: events.clone() as Arc<dyn RegistrationEvents>,
         };
         Harness {
@@ -154,6 +189,72 @@ mod tests {
             .unwrap();
         assert_eq!(h.buildings.upserted.lock().unwrap().len(), 1);
         assert!(h.thresholds.rows.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn registration_stores_the_limits_of_the_building_and_of_its_rooms() {
+        let h = plain();
+        h.registration
+            .register(
+                "b1",
+                &json!({
+                    "name": "HQ",
+                    "rooms": [{ "id": "r1" }],
+                    "thresholds": {
+                        "building": { "temperature": { "min": 18, "max": 27 } },
+                        "rooms": { "r1": { "fake": { "max": 30 } } },
+                    },
+                }),
+            )
+            .await
+            .unwrap();
+
+        let rows = h.thresholds.rows.lock().unwrap();
+        let stored: Vec<_> = rows
+            .iter()
+            .map(|r| (r.room_id.as_deref(), r.metric.as_str(), json!(r.bounds)))
+            .collect();
+        assert_eq!(
+            stored,
+            [
+                (None, "temperature", json!({ "min": 18.0, "max": 27.0 })),
+                (Some("r1"), "fake", json!({ "max": 30.0 })),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn one_bad_limit_is_rejected_before_anything_is_written() {
+        let good = json!({ "temperature": { "max": 27 } });
+        for thresholds in [
+            json!({ "building": { "temperature": { "max": 27 }, "unknown": { "max": 1 } } }),
+            json!({ "building": good, "rooms": { "r1": { "temperature": { "middle": 1 } } } }),
+            json!({ "building": good, "rooms": { "r1": { "temperature": { "max": "hot" } } } }),
+            json!({ "building": good, "rooms": { "r1\0": { "temperature": { "max": 1 } } } }),
+        ] {
+            let h = plain();
+            let payload = json!({ "name": "HQ", "rooms": [], "thresholds": thresholds });
+            assert!(
+                !h.registration
+                    .register_from_event("b1", &payload)
+                    .await
+                    .unwrap(),
+                "{thresholds} must be answered failed"
+            );
+            assert!(h.buildings.upserted.lock().unwrap().is_empty());
+            assert!(h.thresholds.rows.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_without_limits_keeps_the_stored_ones() {
+        let h = plain();
+        h.registration.register("b1", &payload()).await.unwrap();
+        h.registration
+            .register("b1", &json!({ "name": "HQ", "rooms": [] }))
+            .await
+            .unwrap();
+        assert_eq!(h.thresholds.rows.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

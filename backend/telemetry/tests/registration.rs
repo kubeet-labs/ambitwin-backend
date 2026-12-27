@@ -17,6 +17,9 @@ use telemetry::adapters::topics::{
 };
 use telemetry::kernel::ports::{BuildingStore, RegistrationEvents, ThresholdStore};
 use telemetry::kernel::registration::Registration;
+use telemetry::kernel::registry::PluginRegistry;
+use telemetry::kernel::thresholds::Thresholds;
+use telemetry::plugins;
 
 static ONE_CONSUMER_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -80,7 +83,10 @@ async fn request(building_id: &str, body: Value) {
 fn registration(pool: sqlx::PgPool, events: Arc<dyn RegistrationEvents>) -> Arc<Registration> {
     Arc::new(Registration {
         buildings: Arc::new(PgBuildings::new(pool.clone())) as Arc<dyn BuildingStore>,
-        thresholds: Arc::new(PgThresholds::new(pool)) as Arc<dyn ThresholdStore>,
+        thresholds: Thresholds {
+            registry: Arc::new(PluginRegistry::new(plugins::all()).unwrap()),
+            store: Arc::new(PgThresholds::new(pool)),
+        },
         events,
     })
 }
@@ -101,8 +107,11 @@ async fn a_registration_request_persists_the_building_and_acknowledges_ready() {
         "kb1",
         json!({
             "buildingId": "kb1", "name": "HQ",
-            "rooms": [{ "id": "r1", "name": "Lobby" }],
-            "maxTemperature": 26.5
+            "rooms": [{ "id": "1.01", "name": "Lobby" }],
+            "thresholds": {
+                "building": { "temperature": { "max": 26.5 } },
+                "rooms": { "1.01": { "people_count": { "max": 30 } } }
+            }
         }),
     )
     .await;
@@ -122,6 +131,11 @@ async fn a_registration_request_persists_the_building_and_acknowledges_ready() {
         .unwrap()
         .unwrap();
     assert_eq!(bounds["max"], 26.5);
+    let room = PgThresholds::new(pool.clone())
+        .resolve("kb1", &[("people_count", "1.01")])
+        .await
+        .unwrap();
+    assert_eq!(room[0].as_ref().unwrap()["max"], 30.0);
 
     handle.abort();
     let _ = handle.await;

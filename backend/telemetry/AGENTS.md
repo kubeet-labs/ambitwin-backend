@@ -103,9 +103,10 @@ one claimed twice (doubled readings). No simulator configured → `404`. The bod
 carries coordinates: positions are digital-twin's, not telemetry's.
 
 **Registration**: telemetry consumes `building-registration-requested` and answers
-`building-registration-completed` (both from `twin_schema`). `maxTemperature` is read here
-but never sent by twin, which syncs thresholds over HTTP — keep the field optional, don't
-delete it. Only an invalid request is answered `failed` (twin then deletes the upload); a
+`building-registration-completed` (both from `twin_schema`). The request carries the building's
+starting `thresholds`: all are checked before anything is written, and an empty set (a resync)
+leaves the stored ones alone. `maxTemperature` is read here but never sent by twin — keep the
+field optional, don't delete it. Only an invalid request is answered `failed` (twin then deletes the upload); a
 store error is retried, never answered — so anything Postgres would refuse (NUL) is validated first.
 
 ## Tests

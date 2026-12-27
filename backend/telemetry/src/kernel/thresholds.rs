@@ -5,13 +5,14 @@ use crate::types::threshold::{Bounds, TemperatureLimits};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Thresholds {
     pub registry: Arc<PluginRegistry>,
     pub store: Arc<dyn ThresholdStore>,
 }
 
 impl Thresholds {
-    fn check(&self, metric: &str, patch: &Bounds) -> Result<(), DomainError> {
+    pub(crate) fn check(&self, metric: &str, patch: &Bounds) -> Result<(), DomainError> {
         let plugin = self.registry.require(metric)?;
         for (key, value) in patch {
             if !plugin.descriptor.limit.has(key) {
