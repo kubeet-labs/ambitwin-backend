@@ -1,10 +1,12 @@
 package authcontracts
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,11 +28,20 @@ func TestSigningSecret_RefusesAKeyUnder32Bytes(t *testing.T) {
 	}
 }
 
-// Pins the signed text, so every signer and verifier reads one format.
+// Pins the signed text, so every signer and verifier reads one format, in Go and in Rust.
 func TestSign_CoversMethodTargetTimestampAndBody(t *testing.T) {
-	got := sign([]byte(testSecret), http.MethodPost, "/internal/domains", "1796400000", []byte(`{"name":"unibo"}`))
-	if want := "838bb8f6ad44e6383044201ab32bcc04c64ad24baff0cd28f82587ad5f404f52"; got != want {
-		t.Fatalf("got %q, want %q", got, want)
+	raw, err := os.ReadFile("../../../schemas/fixtures/service-signature.json")
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	var call map[string]string
+	if err := json.Unmarshal(raw, &call); err != nil {
+		t.Fatalf("parsing fixture: %v", err)
+	}
+
+	got := sign([]byte(call["secret"]), call["method"], call["target"], call["timestamp"], []byte(call["body"]))
+	if got != call["signature"] {
+		t.Fatalf("got %q, want %q", got, call["signature"])
 	}
 }
 

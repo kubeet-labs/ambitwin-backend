@@ -84,18 +84,22 @@ mod tests {
         TenancyDirectory::new(server.uri(), SECRET.to_string()).unwrap()
     }
 
-    /// The same literal is asserted by `TestSign_CoversMethodTargetTimestampAndBody` in Go.
     #[test]
     fn the_signature_is_the_one_go_computes() {
+        let call: std::collections::HashMap<String, String> = serde_json::from_str(include_str!(
+            "../../../../../schemas/fixtures/service-signature.json"
+        ))
+        .unwrap();
+
         assert_eq!(
             sign(
-                "test-secret",
-                "POST",
-                "/internal/domains",
-                "1796400000",
-                r#"{"name":"unibo"}"#
+                &call["secret"],
+                &call["method"],
+                &call["target"],
+                &call["timestamp"],
+                &call["body"]
             ),
-            "838bb8f6ad44e6383044201ab32bcc04c64ad24baff0cd28f82587ad5f404f52"
+            call["signature"]
         );
     }
 

@@ -1,0 +1,9 @@
+{
+  "description": "One internal call signed by Go's auth-contracts, checked by notification's Rust signer. Hex HMAC-SHA256 over method, path with query, unix time and body, one per line.",
+  "secret": "test-secret",
+  "method": "POST",
+  "target": "/internal/domains",
+  "timestamp": "1796400000",
+  "body": "{\"name\":\"unibo\"}",
+  "signature": "838bb8f6ad44e6383044201ab32bcc04c64ad24baff0cd28f82587ad5f404f52"
+}
