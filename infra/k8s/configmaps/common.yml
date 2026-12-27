@@ -10,6 +10,7 @@ data:
   KAFKA_BROKERS: "kafka:9092"
   TELEMETRY_URL: "http://telemetry:3000"
   DIGITAL_TWIN_URL: "http://digital-twin:3000"
+  TENANCY_URL: "http://tenancy:3000"
   DASHBOARD_URL: "http://dashboard:3000"
 
   GATEWAY_URL: "http://ambitwin.local"

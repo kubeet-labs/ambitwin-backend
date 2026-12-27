@@ -34,20 +34,20 @@ pub struct SubscriptionKeys {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WebPushSubscription {
-    #[serde(rename = "accountName")]
-    pub account_name: String,
+    #[serde(rename = "accountId")]
+    pub account_id: String,
     pub endpoint: String,
     pub keys: SubscriptionKeys,
 }
 
 impl WebPushSubscription {
     pub fn new(
-        account_name: &str,
+        account_id: &str,
         endpoint: Option<&str>,
         p256dh: Option<&str>,
         auth: Option<&str>,
     ) -> Result<Self, DomainError> {
-        if account_name.trim().is_empty() {
+        if account_id.trim().is_empty() {
             return Err(DomainError::Validation(
                 "Invalid authenticated account".to_string(),
             ));
@@ -66,7 +66,7 @@ impl WebPushSubscription {
         }
 
         Ok(WebPushSubscription {
-            account_name: account_name.to_string(),
+            account_id: account_id.to_string(),
             endpoint: endpoint.to_string(),
             keys: SubscriptionKeys {
                 p256dh: present(p256dh)?.to_string(),
@@ -96,7 +96,7 @@ mod tests {
             Some("a"),
         )
         .unwrap();
-        assert_eq!(subscription.account_name, "ada");
+        assert_eq!(subscription.account_id, "ada");
         assert_eq!(
             subscription.endpoint,
             "https://fcm.googleapis.com/fcm/send/1"

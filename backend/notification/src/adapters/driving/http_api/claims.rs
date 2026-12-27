@@ -25,9 +25,9 @@ impl<S: Send + Sync> FromRequestParts<S> for GatewayClaims {
         let payload: ClaimsPayload = serde_json::from_slice(&decoded)
             .map_err(|_| unauthorized("Invalid authentication token"))?;
 
-        match payload.account() {
-            Some(_) => Ok(GatewayClaims { payload, raw }),
-            None => Err(unauthorized("Authentication token is missing an account")),
+        match (payload.user_id(), payload.account()) {
+            (Some(_), Some(_)) => Ok(GatewayClaims { payload, raw }),
+            _ => Err(unauthorized("Authentication token is missing an account")),
         }
     }
 }
@@ -85,8 +85,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn claims_without_an_id_are_unauthorized() {
+        let header = encoded(r#"{"accountName":"ada","memberships":[]}"#);
+        assert!(matches!(
+            extract(Some(&header)).await,
+            Err(DomainError::Unauthorized(_))
+        ));
+    }
+
+    #[tokio::test]
     async fn a_blank_account_name_is_unauthorized() {
-        let header = encoded(r#"{"accountName":"   "}"#);
+        let header = encoded(r#"{"sub":"u1","accountName":"   "}"#);
         assert!(matches!(
             extract(Some(&header)).await,
             Err(DomainError::Unauthorized(_))

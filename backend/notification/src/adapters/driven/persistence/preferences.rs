@@ -13,8 +13,8 @@ const MIGRATIONS: &str = "migrations";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct PreferenceDocument {
-    #[serde(rename = "accountName")]
-    account_name: String,
+    #[serde(rename = "accountId")]
+    account_id: String,
     #[serde(rename = "domainName")]
     domain_name: String,
     #[serde(default)]
@@ -26,7 +26,7 @@ struct PreferenceDocument {
 impl From<PreferenceDocument> for AccountPreferences {
     fn from(document: PreferenceDocument) -> Self {
         AccountPreferences {
-            account_name: document.account_name,
+            account_id: document.account_id,
             domain_name: document.domain_name,
             preferences: document.preferences,
             created_at: document
@@ -94,19 +94,19 @@ impl MongoPreferences {
     }
 }
 
-fn owner(account_name: &str, domain_name: &str) -> Document {
+fn owner(account_id: &str, domain_name: &str) -> Document {
     doc! {
-        "accountName": { "$eq": account_name },
+        "accountId": { "$eq": account_id },
         "domainName": { "$eq": domain_name },
     }
 }
 
 #[async_trait]
 impl PreferenceStore for MongoPreferences {
-    async fn find_by_account(&self, account_name: &str) -> anyhow::Result<Vec<AccountPreferences>> {
+    async fn find_by_account(&self, account_id: &str) -> anyhow::Result<Vec<AccountPreferences>> {
         let cursor = self
             .collection
-            .find(doc! { "accountName": { "$eq": account_name } })
+            .find(doc! { "accountId": { "$eq": account_id } })
             .await?;
         let documents: Vec<PreferenceDocument> = cursor.try_collect().await?;
         Ok(documents
@@ -116,7 +116,7 @@ impl PreferenceStore for MongoPreferences {
     }
 
     async fn set(&self, update: &PreferenceUpdate) -> anyhow::Result<()> {
-        let owner = owner(&update.account_name, &update.domain_name);
+        let owner = owner(&update.account_id, &update.domain_name);
 
         // one pipeline update: a separate pull and push interleave and store the type twice
         let other_types = doc! { "$filter": {
@@ -127,7 +127,7 @@ impl PreferenceStore for MongoPreferences {
             .update_one(
                 owner,
                 vec![doc! { "$set": {
-                    "accountName": &update.account_name,
+                    "accountId": &update.account_id,
                     "domainName": &update.domain_name,
                     "createdAt": { "$ifNull": ["$createdAt", "$$NOW"] },
                     "preferences": { "$concatArrays": [other_types, [{
@@ -149,7 +149,7 @@ impl PreferenceStore for MongoPreferences {
         let accounts = self
             .collection
             .distinct(
-                "accountName",
+                "accountId",
                 doc! {
                     "domainName": { "$eq": domain_name },
                     "preferences": {

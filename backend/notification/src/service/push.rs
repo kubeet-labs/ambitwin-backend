@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures::future::join_all;
@@ -24,11 +25,11 @@ impl Push {
         }
     }
 
-    pub async fn to_accounts(&self, payload: &Notification, account_names: &[String]) {
-        if account_names.is_empty() {
+    pub async fn to_accounts(&self, payload: &Notification, account_ids: &[String]) {
+        if account_ids.is_empty() {
             return;
         }
-        let subscriptions = match self.subscriptions.find_by_accounts(account_names).await {
+        let subscriptions = match self.subscriptions.find_by_accounts(account_ids).await {
             Ok(subscriptions) => subscriptions,
             Err(e) => {
                 log::error!("Failed to load push subscriptions: {e:?}");
@@ -43,18 +44,23 @@ impl Push {
         .await;
     }
 
+    /// Reaches the domain's current `members` who switched the type on: a choice outlives its membership.
     pub async fn to_domain(
         &self,
         payload: &Notification,
         domain_name: &str,
         notification_type: &str,
+        members: &HashSet<String>,
     ) {
         match self
             .preferences
             .accounts_subscribed_to(domain_name, notification_type)
             .await
         {
-            Ok(accounts) => self.to_accounts(payload, &accounts).await,
+            Ok(mut accounts) => {
+                accounts.retain(|account_id| members.contains(account_id));
+                self.to_accounts(payload, &accounts).await
+            }
             Err(e) => log::error!("Failed to resolve subscribers of {domain_name}: {e:?}"),
         }
     }
@@ -90,7 +96,7 @@ mod tests {
 
     fn subscription(account: &str, endpoint: &str) -> WebPushSubscription {
         WebPushSubscription {
-            account_name: account.to_string(),
+            account_id: account.to_string(),
             endpoint: endpoint.to_string(),
             keys: SubscriptionKeys {
                 p256dh: "p".to_string(),
@@ -106,7 +112,7 @@ mod tests {
         subscribed: bool,
     ) -> AccountPreferences {
         AccountPreferences {
-            account_name: account.to_string(),
+            account_id: account.to_string(),
             domain_name: domain.to_string(),
             preferences: vec![Preference {
                 notification_type: notification_type.to_string(),
@@ -252,7 +258,11 @@ mod tests {
         )
         .await;
 
-        fixture.push.to_domain(&sample(), "d1", TEMPERATURE).await;
+        let members = ["ada", "bob", "cy"].map(String::from).into();
+        fixture
+            .push
+            .to_domain(&sample(), "d1", TEMPERATURE, &members)
+            .await;
 
         assert_eq!(fixture.sender.endpoints(), vec!["https://push/ada"]);
     }

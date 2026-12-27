@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 
 use crate::domain::{AccountPreferences, Notification, PreferenceUpdate, WebPushSubscription};
@@ -7,14 +9,14 @@ pub trait SubscriptionStore: Send + Sync {
     async fn upsert(&self, subscription: &WebPushSubscription) -> anyhow::Result<()>;
     async fn find_by_accounts(
         &self,
-        account_names: &[String],
+        account_ids: &[String],
     ) -> anyhow::Result<Vec<WebPushSubscription>>;
     async fn delete_by_endpoint(&self, endpoint: &str) -> anyhow::Result<()>;
 }
 
 #[async_trait]
 pub trait PreferenceStore: Send + Sync {
-    async fn find_by_account(&self, account_name: &str) -> anyhow::Result<Vec<AccountPreferences>>;
+    async fn find_by_account(&self, account_id: &str) -> anyhow::Result<Vec<AccountPreferences>>;
     async fn set(&self, update: &PreferenceUpdate) -> anyhow::Result<()>;
     async fn accounts_subscribed_to(
         &self,
@@ -52,6 +54,12 @@ pub trait DomainDirectory: Send + Sync {
     /// Every domain owning the building, asked as this service: answers are cached per
     /// building, so a caller's narrower view must never fill the cache.
     async fn domains_for_building(&self, building_name: &str) -> anyhow::Result<Vec<String>>;
+}
+
+#[async_trait]
+pub trait MemberDirectory: Send + Sync {
+    /// The ids of the accounts that belong to the domain now.
+    async fn members_of(&self, domain_name: &str) -> anyhow::Result<HashSet<String>>;
 }
 
 pub trait Clock: Send + Sync {

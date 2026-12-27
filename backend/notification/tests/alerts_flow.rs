@@ -13,6 +13,7 @@ use notification::adapters::driven::persistence::preferences::MongoPreferences;
 use notification::adapters::driven::persistence::subscriptions::MongoSubscriptions;
 use notification::adapters::driven::push::WebPushSender;
 use notification::adapters::driven::redis_bus::RedisBus;
+use notification::adapters::driven::tenancy::TenancyDirectory;
 use notification::adapters::driven::twin::TwinDirectory;
 use notification::adapters::driving::alert_listener;
 use notification::domain::{
@@ -53,6 +54,16 @@ fn redis_url() -> String {
 }
 
 async fn alerts(twin_url: String) -> (Arc<Alerts>, Arc<RedisBus>) {
+    let tenancy = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/internal/members"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(["ada"]))
+        .mount(&tenancy)
+        .await;
+    let members = TenancyDirectory::new(tenancy.uri(), "k".repeat(32)).unwrap();
+    // the server stops when dropped, and the alerts outlive this function
+    std::mem::forget(tenancy);
+
     let database = common::fresh_database("notification_flow_").await;
     let subscriptions = Arc::new(MongoSubscriptions::new(&database));
     let preferences = Arc::new(MongoPreferences::new(&database));
@@ -86,6 +97,7 @@ async fn alerts(twin_url: String) -> (Arc<Alerts>, Arc<RedisBus>) {
             bus.clone(),
             bus.clone(),
             Arc::new(TwinDirectory::new(twin_url)),
+            Arc::new(members),
             push,
             Arc::new(SystemClock),
         )),

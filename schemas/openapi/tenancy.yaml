@@ -15,7 +15,7 @@ info:
     - A membership change shows up in the caller's token only after `POST /gateway/refresh`.
 
     Errors are one line of plain text (see `error.yaml`). The `/internal/*` routes are
-    HMAC-signed control-plane hops (claims-gateway, provisioner) and are left out.
+    HMAC-signed service-to-service calls (claims-gateway, provisioner, notification) and are left out.
 servers:
   - url: http://localhost/tenancy
     description: Edge route for tenancy

@@ -67,7 +67,7 @@ pub async fn subscribe(
     claims: GatewayClaims,
     Json(body): Json<SubscribeRequest>,
 ) -> Result<impl IntoResponse, DomainError> {
-    let account_name = claims.account_name();
+    let account_id = claims.account_id();
     let supplied = match body.subscription {
         Some(subscription) if subscription.endpoint.is_some() => subscription,
         _ => IncomingSubscription {
@@ -78,7 +78,7 @@ pub async fn subscribe(
     let keys = supplied.keys.unwrap_or_default();
 
     let subscription = WebPushSubscription::new(
-        account_name,
+        account_id,
         supplied.endpoint.as_deref(),
         keys.p256dh.as_deref(),
         keys.auth.as_deref(),
@@ -87,9 +87,7 @@ pub async fn subscribe(
 
     if let Some(domain_name) = domain_of(body.domain_name, body.domain_id) {
         require_membership(&claims, &domain_name)?;
-        let updates = body
-            .preferences
-            .resolve_lenient(account_name, &domain_name)?;
+        let updates = body.preferences.resolve_lenient(account_id, &domain_name)?;
         state.preferences.apply(&updates).await?;
     }
 
@@ -100,7 +98,18 @@ pub async fn get_preferences(
     State(state): State<AppState>,
     claims: GatewayClaims,
 ) -> Result<impl IntoResponse, DomainError> {
-    let account_preferences = state.preferences.of_account(claims.account_name()).await?;
+    let stored = state.preferences.of_account(claims.account_id()).await?;
+    let account_preferences: Vec<_> = stored
+        .iter()
+        .map(|record| {
+            json!({
+                "accountName": claims.account_name(),
+                "domainName": record.domain_name,
+                "preferences": record.preferences,
+                "createdAt": record.created_at,
+            })
+        })
+        .collect();
     Ok(Json(
         json!({ "success": true, "accountPreferences": account_preferences }),
     ))
@@ -111,14 +120,12 @@ pub async fn update_preference(
     claims: GatewayClaims,
     Json(body): Json<UpdatePreferenceRequest>,
 ) -> Result<impl IntoResponse, DomainError> {
-    let account_name = claims.account_name();
+    let account_id = claims.account_id();
     let domain_name = domain_of(body.domain_name, body.domain_id)
         .ok_or_else(|| DomainError::Validation("domainName is required".to_string()))?;
     require_membership(&claims, &domain_name)?;
 
-    let updates = body
-        .preferences
-        .resolve_strict(account_name, &domain_name)?;
+    let updates = body.preferences.resolve_strict(account_id, &domain_name)?;
     state.preferences.apply(&updates).await?;
 
     Ok(Json(json!({ "success": true })))
@@ -167,7 +174,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|subscription| subscription.account_name == account)
+                .filter(|subscription| subscription.account_id == account)
                 .map(|subscription| subscription.endpoint.clone())
                 .collect()
         }
@@ -191,7 +198,7 @@ mod tests {
             .map(|domain| format!(r#"{{"domain":"{domain}","role":"business_admin"}}"#))
             .collect();
         claims_schema::encode_claims_header(format!(
-            r#"{{"sub":"u1","accountName":"{account}","memberships":[{}]}}"#,
+            r#"{{"sub":"{account}","accountName":"Ada Lovelace","memberships":[{}]}}"#,
             memberships.join(",")
         ))
     }
@@ -295,6 +302,21 @@ mod tests {
         assert_eq!(harness.endpoints_of("ada").len(), 1);
     }
 
+    /// Anyone can rename themselves, so a name must never lead to someone else's alerts.
+    #[tokio::test]
+    async fn two_people_with_the_same_name_share_neither_choices_nor_devices() {
+        let harness = harness();
+        let mut body = valid_subscription();
+        body["domainName"] = serde_json::json!("eng");
+        call(&harness.state, post("/subscribe", Some("ada"), body)).await;
+
+        let (_, body) = call(&harness.state, get("/preferences", Some("mallory"))).await;
+
+        assert_eq!(body["accountPreferences"], serde_json::json!([]));
+        assert!(harness.endpoints_of("mallory").is_empty());
+        assert_eq!(harness.endpoints_of("ada").len(), 1);
+    }
+
     #[tokio::test]
     async fn a_nested_subscription_object_is_accepted() {
         let harness = harness();
@@ -357,7 +379,25 @@ mod tests {
         let (status, body) = call(&harness.state, get("/preferences/mallory", Some("ada"))).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["accountPreferences"][0]["accountName"], "ada");
+        assert_eq!(body["accountPreferences"][0]["accountName"], "Ada Lovelace");
+    }
+
+    #[tokio::test]
+    async fn the_served_reply_is_the_fixture() {
+        let harness = harness();
+        let switch =
+            serde_json::json!({ "domainName": "eng", "type": "temperature", "enabled": true });
+        call(&harness.state, post("/preferences", Some("ada"), switch)).await;
+
+        let (_, mut served) = call(&harness.state, get("/preferences", Some("ada"))).await;
+
+        let wire: Value = serde_json::from_str(PREFERENCES_WIRE).unwrap();
+        for field in ["accountName", "createdAt"] {
+            assert!(served["accountPreferences"][0][field].is_string());
+            served["accountPreferences"][0][field] =
+                wire["response"]["accountPreferences"][0][field].clone();
+        }
+        assert_eq!(served, wire["response"]);
     }
 
     #[tokio::test]
@@ -466,7 +506,7 @@ mod tests {
 
     fn admin_header(account: &str) -> String {
         claims_schema::encode_claims_header(format!(
-            r#"{{"sub":"3f2b","accountName":"{account}","memberships":[{{"domain":"eng","role":"admin"}}]}}"#
+            r#"{{"sub":"{account}","accountName":"Ada Lovelace","memberships":[{{"domain":"eng","role":"admin"}}]}}"#
         ))
     }
 

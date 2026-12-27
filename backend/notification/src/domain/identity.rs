@@ -11,6 +11,14 @@ pub struct GatewayClaims {
 }
 
 impl GatewayClaims {
+    /// The identity provider's id: unique, and never changed by its owner, unlike the name.
+    pub fn account_id(&self) -> &str {
+        self.payload
+            .user_id()
+            .expect("claims are only constructed with a non-empty sub")
+    }
+
+    /// For display only.
     pub fn account_name(&self) -> &str {
         self.payload
             .account()

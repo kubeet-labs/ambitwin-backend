@@ -15,7 +15,7 @@ Ports & Adapters, enforced by `tests/architecture_fitness.rs` — read it before
 | `src/domain/` | `notification()` (builds `notification_schema::Notification`), `Audience`, preferences, subscriptions, identity. No framework, no `crate::{service,adapters}`. |
 | `src/service/` | `alerts`, `push`, `preferences` + `ports.rs`. No framework, no adapters. `fakes.rs` = doubles. |
 | `src/adapters/driving/` | HTTP API + `alert_listener.rs` (Kafka). Must not reach into `driven`. |
-| `src/adapters/driven/` | Mongo persistence, Web Push sender, Redis bus, twin client. |
+| `src/adapters/driven/` | Mongo persistence, Web Push sender, Redis bus, twin client, tenancy client. |
 
 ## Invariants
 
@@ -37,14 +37,21 @@ are all suppressed. Kafka redelivery and a renamed consumer group
 (which replays the topic from the beginning) are both absorbed by this.
 
 **An alert with no domain is never published.** Zero domains: dropped, counted
-`unroutable`, cooldown armed. Failed twin lookup: `failed`, parked on the dead-letter topic, cooldown not armed.
+`unroutable`, cooldown armed. Failed twin or tenancy lookup: `failed`, parked on the dead-letter topic, cooldown not armed.
 
 **Delivery is domain-scoped.** A breach goes to every domain owning the building, and its push
-only to accounts subscribed to its metric. A breach is the only thing delivered: no route sends
+only to accounts subscribed to its metric that belong to the domain now. A breach is the only thing delivered: no route sends
 a message. `Audience::permits` decides which domains a caller may set preferences in;
 `Unrestricted` means every domain. A breach's bell message carries
 `metric` and goes to the whole domain room; the browser hides it for accounts that switched
 that metric off. Push and bell apply one rule, here and in the frontend respectively.
+
+**Membership is checked twice.** When a choice is saved (`require_membership`, from the token) and
+again at each alert (`MemberDirectory`, a signed call to tenancy, never cached): a stored choice
+outlives the membership it was made with.
+
+**People are known by `sub`, never by `accountName`**, which is a display name anyone can set.
+The name is only echoed in the `/preferences` reply.
 
 **A `Gone` subscription is deleted, any other send failure leaves it in place**, and one dead
 endpoint never stops the rest of the batch.

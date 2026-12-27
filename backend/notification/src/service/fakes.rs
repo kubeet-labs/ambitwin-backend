@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -7,8 +7,8 @@ use crate::domain::{
     AccountPreferences, Notification, Preference, PreferenceUpdate, WebPushSubscription,
 };
 use crate::service::ports::{
-    Clock, Cooldown, DomainDirectory, NotificationBus, PreferenceStore, PushOutcome, PushSender,
-    SubscriptionStore,
+    Clock, Cooldown, DomainDirectory, MemberDirectory, NotificationBus, PreferenceStore,
+    PushOutcome, PushSender, SubscriptionStore,
 };
 
 #[derive(Default)]
@@ -27,14 +27,14 @@ impl SubscriptionStore for InMemorySubscriptions {
 
     async fn find_by_accounts(
         &self,
-        account_names: &[String],
+        account_ids: &[String],
     ) -> anyhow::Result<Vec<WebPushSubscription>> {
         Ok(self
             .subscriptions
             .lock()
             .unwrap()
             .iter()
-            .filter(|subscription| account_names.contains(&subscription.account_name))
+            .filter(|subscription| account_ids.contains(&subscription.account_id))
             .cloned()
             .collect())
     }
@@ -55,13 +55,13 @@ pub struct InMemoryPreferences {
 
 #[async_trait]
 impl PreferenceStore for InMemoryPreferences {
-    async fn find_by_account(&self, account_name: &str) -> anyhow::Result<Vec<AccountPreferences>> {
+    async fn find_by_account(&self, account_id: &str) -> anyhow::Result<Vec<AccountPreferences>> {
         Ok(self
             .records
             .lock()
             .unwrap()
             .iter()
-            .filter(|record| record.account_name == account_name)
+            .filter(|record| record.account_id == account_id)
             .cloned()
             .collect())
     }
@@ -69,12 +69,12 @@ impl PreferenceStore for InMemoryPreferences {
     async fn set(&self, update: &PreferenceUpdate) -> anyhow::Result<()> {
         let mut records = self.records.lock().unwrap();
         let record = match records.iter_mut().find(|record| {
-            record.account_name == update.account_name && record.domain_name == update.domain_name
+            record.account_id == update.account_id && record.domain_name == update.domain_name
         }) {
             Some(existing) => existing,
             None => {
                 records.push(AccountPreferences {
-                    account_name: update.account_name.clone(),
+                    account_id: update.account_id.clone(),
                     domain_name: update.domain_name.clone(),
                     preferences: Vec::new(),
                     created_at: "1970-01-01T00:00:00.000Z".to_string(),
@@ -103,8 +103,8 @@ impl PreferenceStore for InMemoryPreferences {
                 && record.preferences.iter().any(|preference| {
                     preference.is_subscribed && preference.notification_type == notification_type
                 });
-            if matches && !accounts.contains(&record.account_name) {
-                accounts.push(record.account_name.clone());
+            if matches && !accounts.contains(&record.account_id) {
+                accounts.push(record.account_id.clone());
             }
         }
         Ok(accounts)
@@ -188,6 +188,19 @@ impl DomainDirectory for StubDirectory {
             anyhow::bail!("Twin lookup failed for building {building_name}");
         }
         Ok(self.domains.get(building_name).cloned().unwrap_or_default())
+    }
+}
+
+/// The members of every domain; `None` when tenancy cannot answer.
+pub struct StubMembers(pub Option<Vec<&'static str>>);
+
+#[async_trait]
+impl MemberDirectory for StubMembers {
+    async fn members_of(&self, domain_name: &str) -> anyhow::Result<HashSet<String>> {
+        match &self.0 {
+            Some(members) => Ok(members.iter().map(|id| id.to_string()).collect()),
+            None => anyhow::bail!("tenancy is down, no members of {domain_name}"),
+        }
     }
 }
 
