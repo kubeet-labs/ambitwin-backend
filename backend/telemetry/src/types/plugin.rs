@@ -15,11 +15,13 @@ pub enum FieldKind {
 /// store cannot hold would be written as 1970 instead of refused.
 const MAX_EPOCH_MS: f64 = 253_402_300_799_999.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FieldSpec {
     pub name: &'static str,
     pub kind: FieldKind,
     pub required: bool,
+    /// The lowest and highest number accepted. `None` on a reading: an extreme measure is still true.
+    pub range: Option<(f64, f64)>,
 }
 
 /// The ends a metric's limit has. `Some(start)` means the end can be set; `start` is where a
@@ -60,7 +62,7 @@ pub struct MetricDescriptor {
     pub aggregation: Aggregation,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ActionSpec {
     pub name: &'static str,
     pub label: &'static str,
@@ -98,21 +100,25 @@ pub fn validate_reading(
             name: "buildingId",
             kind: FieldKind::NonEmptyString,
             required: true,
+            range: None,
         },
         FieldSpec {
             name: "roomId",
             kind: FieldKind::NonEmptyString,
             required: true,
+            range: None,
         },
         FieldSpec {
             name: "timestamp",
             kind: FieldKind::EpochMillis,
             required: true,
+            range: None,
         },
         FieldSpec {
             name: "value",
             kind: descriptor.value_kind,
             required: true,
+            range: None,
         },
     ];
     let mut errors = check_fields(&fields, payload);
@@ -147,15 +153,18 @@ pub fn check_fields(fields: &[FieldSpec], payload: &Value) -> Vec<String> {
 }
 
 fn check_field(spec: &FieldSpec, value: Option<&Value>) -> Option<String> {
-    match value {
-        None | Some(Value::Null) if !spec.required => None,
-        Some(value) if accepts(spec.kind, value) => None,
-        _ => Some(format!(
-            "{}: must be {}.",
-            spec.name,
-            error_kind_to_string(spec.kind)
-        )),
-    }
+    let expected = match value {
+        None | Some(Value::Null) if !spec.required => return None,
+        Some(value) if accepts(spec.kind, value) => {
+            let (min, max) = spec.range?;
+            if value.as_f64().is_some_and(|n| (min..=max).contains(&n)) {
+                return None;
+            }
+            format!("between {min} and {max}")
+        }
+        _ => error_kind_to_string(spec.kind).to_owned(),
+    };
+    Some(format!("{}: must be {expected}.", spec.name))
 }
 
 fn accepts(kind: FieldKind, value: &Value) -> bool {
@@ -187,6 +196,7 @@ mod tests {
         name: "aqi",
         kind: FieldKind::NonNegativeInt,
         required: true,
+        range: None,
     }];
 
     const MESSAGE: &str = "aqi: must be a non-negative integer.";
@@ -241,6 +251,7 @@ mod tests {
             name: "aqi",
             kind: FieldKind::NonNegativeInt,
             required: false,
+            range: None,
         }];
         assert!(check_fields(OPTIONAL_AQI, &json!({})).is_empty());
     }

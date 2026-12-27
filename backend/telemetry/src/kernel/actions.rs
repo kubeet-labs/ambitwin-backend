@@ -154,6 +154,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_value_outside_the_range_never_reaches_the_device() {
+        let h = plain();
+        for (action, arguments, message) in [
+            (
+                "setTarget",
+                json!({ "target": 9.9 }),
+                "target: must be between 10 and 30.",
+            ),
+            (
+                "setTarget",
+                json!({ "target": 500 }),
+                "target: must be between 10 and 30.",
+            ),
+            (
+                "increase",
+                json!({ "step": 0 }),
+                "step: must be between 0.1 and 5.",
+            ),
+            (
+                "increase",
+                json!({ "step": -3 }),
+                "step: must be between 0.1 and 5.",
+            ),
+        ] {
+            let error = h
+                .actions
+                .execute(&command(action, arguments))
+                .await
+                .unwrap_err();
+            assert!(matches!(error, DomainError::Validation(text) if text == message));
+        }
+        assert!(h.dispatcher.sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn both_ends_of_the_range_are_accepted() {
+        let h = plain();
+        for target in [10, 30] {
+            h.actions
+                .execute(&command("setTarget", json!({ "target": target })))
+                .await
+                .unwrap();
+        }
+        assert_eq!(h.dispatcher.sent.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn an_optional_parameter_may_be_omitted() {
         let h = plain();
         h.actions

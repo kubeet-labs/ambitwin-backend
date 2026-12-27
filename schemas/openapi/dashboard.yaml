@@ -103,6 +103,8 @@ components:
               name: { type: string }
               type: { type: string }
               required: { type: boolean }
+              min: { type: number, description: The lowest value accepted. Absent when there is no range. }
+              max: { type: number, description: The highest value accepted. Absent when there is no range. }
 
     MetricContract:
       type: object

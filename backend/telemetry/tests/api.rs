@@ -891,6 +891,25 @@ async fn an_action_ignores_a_stale_room_from_the_client() {
 }
 
 #[tokio::test]
+async fn a_target_outside_the_range_is_refused_before_the_device() {
+    let app = sensor_app("actionrange").await;
+    let server = wiremock::MockServer::start().await;
+    let sensor_id = device_sensor(&app, json!("r1"), &server.uri()).await;
+
+    let (status, body) = app
+        .send_json(
+            "POST",
+            "/executeAction",
+            Some(&staff()),
+            set_target("b1", &sensor_id, json!({ "arguments": { "target": 500 } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["message"], "target: must be between 10 and 30.");
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_device_that_hangs_past_the_timeout_is_a_bad_gateway() {
     let app = sensor_app("actionhang").await;
     let server = wiremock::MockServer::start().await;

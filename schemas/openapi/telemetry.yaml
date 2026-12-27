@@ -257,6 +257,8 @@ components:
                           name: { type: string, example: "step" }
                           type: { type: string, example: "Finite" }
                           required: { type: boolean }
+                          min: { type: number, description: "The lowest value accepted. Absent when there is no range.", example: 0.1 }
+                          max: { type: number, description: "The highest value accepted. Absent when there is no range.", example: 5 }
               limit: { $ref: "#/components/schemas/LimitContract" }
               source: { type: string, description: "The service that produced it; left out when empty.", example: "telemetry" }
 
@@ -600,7 +602,7 @@ paths:
                   accepted: { type: boolean, example: true }
                   action: { type: string, example: "increase" }
         "400":
-          description: "`actionData` is not an object, a required field is blank, or an argument fails its parameter spec"
+          description: "`actionData` is not an object, a required field is blank, or an argument fails its parameter spec (wrong type, or a number outside the range)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
