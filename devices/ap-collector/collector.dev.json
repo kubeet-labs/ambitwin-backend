@@ -6,5 +6,6 @@
   "devicesPerPerson": 1.4,
   "ubus": { "username": "collector", "password": "collector" },
   "ifaces": ["wlan0"],
-  "endpointTemplate": "http://ap-simulator:3000/{sensorId}/ubus"
+  "endpointTemplate": "http://ap-simulator:3000/{sensorId}/ubus",
+  "routerHosts": ["ap-simulator"]
 }
