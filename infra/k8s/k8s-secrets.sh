@@ -50,18 +50,16 @@ vapid_private_key=$(need VAPID_PRIVATE_KEY)
 registry_db_password=$(need REGISTRY_DB_PASSWORD)
 tenancy_db_password=$(need TENANCY_DB_PASSWORD)
 internal_signing_secret=$(need INTERNAL_SIGNING_SECRET)
+grafana_admin_password=$(need GRAFANA_ADMIN_PASSWORD)
+gateway_client_secret=$(need CV_GATEWAY_CLIENT_SECRET)
 
 google_api_key=$(env_get GOOGLE_API_KEY)
 deepseek_api_key=$(env_get DEEPSEEK_API_KEY)
 grafana_admin_user=$(env_get GRAFANA_ADMIN_USER)
-grafana_admin_password=$(env_get GRAFANA_ADMIN_PASSWORD)
-gateway_client_secret=$(env_get CV_GATEWAY_CLIENT_SECRET)
 ghcr_username=$(env_get GHCR_USERNAME)
 ghcr_token=$(env_get GHCR_TOKEN)
 
 : "${grafana_admin_user:=admin}"
-: "${grafana_admin_password:=ambitwin}"
-: "${gateway_client_secret:=dev-only-not-for-production}"
 
 echo "Creating secrets in namespace \"$NS\"..."
 echo

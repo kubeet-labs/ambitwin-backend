@@ -3,6 +3,9 @@ set -eu
 . "$(dirname -- "$0")/lib.sh"
 
 if env_has "KEYCLOAK_ADMIN_PASSWORD="; then
+    # not generated here: it would no longer match the realm Keycloak already imported
+    env_key_set CV_GATEWAY_CLIENT_SECRET ||
+        echo "⚠️  No CV_GATEWAY_CLIENT_SECRET in .env: Keycloak trusts a public default. Set a new one in .env and in Keycloak (client cv-gateway, Credentials)." >&2
     exit 0
 fi
 
@@ -14,6 +17,7 @@ env_append <<EOF
 KEYCLOAK_ADMIN_USER=admin
 KEYCLOAK_ADMIN_PASSWORD=$(hex 16)
 KEYCLOAK_DB_PASSWORD=$(hex 16)
+CV_GATEWAY_CLIENT_SECRET=$(hex 32)
 # Google social login (optional). Create an OAuth 2.0 client in Google
 # Cloud Console, then paste its id/secret here to enable the
 # "Continue with Google" button. See infra/keycloak/README-google.md.

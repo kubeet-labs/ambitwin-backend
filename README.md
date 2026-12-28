@@ -107,7 +107,7 @@ Values you may want to set:
 | `DOCS_REPO_TOKEN` | empty | Read-only token for the private docs the assistant searches. Empty: none are loaded |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | "Continue with Google" on the login page |
 
-The other values are generated secrets: database passwords, signing keys, Web Push keys. To replace one, delete its line and run `just stack env`. A database keeps the password it was created with, so change those only together with its volume.
+The other values are generated secrets: database passwords, signing keys, Web Push keys. To replace one, delete its line and run `just stack env`. A database keeps the password it was created with, so change those only together with its volume. Keycloak keeps `CV_GATEWAY_CLIENT_SECRET` the same way: change it there too (client `cv-gateway`, Credentials).
 
 - `secrets/gateway-dev-key.pem` signs the sessions. Deleting it signs everyone out.
 - `TELEMETRY_DEVICE_MASTER_KEY` makes the key of every building's devices. Losing it locks them all out.

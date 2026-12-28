@@ -372,6 +372,30 @@ func TestResetPassword_KeycloakUnavailableIsNotMistakenForNotFound(t *testing.T)
 	}
 }
 
+func TestPasswordPolicyRefusalIsAWeakPassword(t *testing.T) {
+	for body, wantWeak := range map[string]bool{
+		`{"error":"invalidPasswordMinLengthMessage","error_description":"Invalid password: minimum length 15."}`: true,
+		`{"errorMessage":"error-invalid-email"}`: false,
+	} {
+		refuse := func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(body))
+		}
+		srv := fakeKeycloak(t, adminTokenHandler, refuse, refuse)
+		defer srv.Close()
+
+		c := keycloakadmin.New(srv.URL, realm, clientID, clientSecret)
+		for name, err := range map[string]error{
+			"CreateUser":    c.CreateUser(context.Background(), "new@unibo.it", "short", ""),
+			"ResetPassword": c.ResetPassword(context.Background(), testUserID, "short"),
+		} {
+			if err == nil || errors.Is(err, service.ErrWeakPassword) != wantWeak {
+				t.Errorf("%s on %s: got %v, want weak password = %v", name, body, err, wantWeak)
+			}
+		}
+	}
+}
+
 // --- transport and unexpected-status sweeps ---
 //
 // Every method here follows the same shape: fetch an admin token, call the admin

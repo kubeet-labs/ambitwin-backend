@@ -109,6 +109,9 @@ components:
         text/plain:
           schema: { type: string }
           example: "unauthenticated\n"
+    WeakPassword:
+      description: The password breaks the realm's policy, at least 15 characters and not the username.
+      content: { text/plain: { schema: { type: string }, example: "password too weak\n" } }
     Unavailable:
       description: Keycloak or tenancy did not answer; try again.
       content:
@@ -200,6 +203,7 @@ paths:
         '409':
           description: The email already has an account.
           content: { text/plain: { schema: { type: string }, example: "email already registered\n" } }
+        '422': { $ref: '#/components/responses/WeakPassword' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /logout:
@@ -316,6 +320,7 @@ paths:
         '404':
           description: The Keycloak account is gone.
           content: { text/plain: { schema: { type: string }, example: "account not found\n" } }
+        '422': { $ref: '#/components/responses/WeakPassword' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /verify:

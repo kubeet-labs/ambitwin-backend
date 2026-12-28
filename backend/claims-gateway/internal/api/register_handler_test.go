@@ -184,6 +184,19 @@ func TestRegisterHandler_EmailTakenIs409(t *testing.T) {
 	}
 }
 
+func TestRegisterHandler_WeakPasswordIs422(t *testing.T) {
+	gw := gatewayWithPasswordAuth(&fakeAuthenticator{}, &fakeRegistrar{err: service.ErrWeakPassword})
+	r := api.Mount(gw, testKeySet, nil, issuer)
+
+	req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(`{"email":"new@unibo.it","password":"short"}`))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("got %d, want 422", rec.Code)
+	}
+}
+
 func TestRegisterHandler_KeycloakUnavailableIs503(t *testing.T) {
 	gw := gatewayWithPasswordAuth(&fakeAuthenticator{}, &fakeRegistrar{err: service.ErrKeycloakUnavailable})
 	r := api.Mount(gw, testKeySet, nil, issuer)

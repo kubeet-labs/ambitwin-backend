@@ -189,6 +189,15 @@ func (c *Client) adminCall(ctx context.Context, method, path string, payload, de
 			return 0, fmt.Errorf("decoding user response: %w", err)
 		}
 	}
+	if response.StatusCode == http.StatusBadRequest {
+		var refusal struct {
+			Error string `json:"error"`
+		}
+		// every password policy message key starts with invalidPassword
+		if json.NewDecoder(response.Body).Decode(&refusal) == nil && strings.HasPrefix(refusal.Error, "invalidPassword") {
+			return 0, service.ErrWeakPassword
+		}
+	}
 	return response.StatusCode, nil
 }
 
