@@ -4,6 +4,7 @@ package oidcverifier
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -78,6 +79,7 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (service.IDTok
 	}
 
 	var claims struct {
+		SessionID         string   `json:"sid"`
 		PreferredUsername string   `json:"preferred_username"`
 		Name              string   `json:"name"` // first + last name; empty when the account has none
 		EmailVerified     bool     `json:"email_verified"`
@@ -88,8 +90,13 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (service.IDTok
 		return service.IDTokenClaims{}, fmt.Errorf("decoding id token claims: %w", err)
 	}
 
+	if claims.SessionID == "" {
+		return service.IDTokenClaims{}, errors.New("id token has no sid")
+	}
+
 	return service.IDTokenClaims{
 		Sub:               token.Subject,
+		SessionID:         claims.SessionID,
 		PreferredUsername: claims.PreferredUsername,
 		Name:              claims.Name,
 		EmailVerified:     claims.EmailVerified,

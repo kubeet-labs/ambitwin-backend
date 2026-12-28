@@ -39,7 +39,7 @@ func (f *fakePasswordChanger) ResetPassword(context.Context, string, string) err
 func gatewayWithProfileManagement(
 	reader *fakeProfileReader, updater *fakeProfileUpdater, changer *fakePasswordChanger,
 ) (*service.Gateway, *rsa.PrivateKey) {
-	return gatewayWithKeycloak(fakeKeycloak{&fakeAuthenticator{}, &fakeRegistrar{}, reader, updater, changer})
+	return gatewayWithKeycloak(fakeKeycloak{&fakeAuthenticator{}, &fakeRegistrar{}, reader, updater, changer, &fakeSessions{}})
 }
 
 // the real key lets signed-in routes run with a genuine JWT
@@ -54,7 +54,7 @@ func gatewayWithKeycloak(keycloak fakeKeycloak) (*service.Gateway, *rsa.PrivateK
 
 func authedRequest(t *testing.T, method, path, body string, key *rsa.PrivateKey) *http.Request {
 	t.Helper()
-	token := signRealToken(t, key, authcontracts.StandardClaims{Sub: "acc-1", AccountName: "mario"})
+	token := signRealToken(t, key, authcontracts.StandardClaims{Sub: "acc-1", AccountName: "mario", SID: "sid-1"})
 	var r io.Reader
 	if body != "" {
 		r = strings.NewReader(body)
@@ -191,7 +191,7 @@ func TestChangePasswordHandler_ChangesAndReturnsNoContent(t *testing.T) {
 func TestChangePasswordHandler_WrongCurrentPasswordIs401(t *testing.T) {
 	reader := &fakeProfileReader{email: "mario@unibo.it"}
 	gw, key := gatewayWithKeycloak(fakeKeycloak{
-		&fakeAuthenticator{err: service.ErrInvalidCredentials}, &fakeRegistrar{}, reader, &fakeProfileUpdater{}, &fakePasswordChanger{},
+		&fakeAuthenticator{err: service.ErrInvalidCredentials}, &fakeRegistrar{}, reader, &fakeProfileUpdater{}, &fakePasswordChanger{}, &fakeSessions{},
 	})
 	r := api.Mount(gw, testKeySet, realKeyfunc(t, &key.PublicKey), issuer)
 
@@ -254,6 +254,44 @@ func TestRefreshHandler_ReMintsTheSessionCookie(t *testing.T) {
 	}
 	if session.Value == "" || !session.HttpOnly || !session.Secure || session.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("got %+v, want a non-empty HttpOnly/Secure/Lax cookie", session)
+	}
+}
+
+func TestRefreshHandler_EndedSessionIs401(t *testing.T) {
+	gw, key := gatewayWithKeycloak(fakeKeycloak{fakeSessions: &fakeSessions{ended: true}})
+	r := api.Mount(gw, testKeySet, realKeyfunc(t, &key.PublicKey), issuer)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, authedRequest(t, http.MethodPost, "/refresh", "", key))
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("got %d, want 401: the app ends the session only on a 401", rec.Code)
+	}
+}
+
+func TestLogoutHandler_EndsTheKeycloakSession(t *testing.T) {
+	for name, tc := range map[string]struct {
+		keycloakErr error
+		want        int
+	}{
+		"ended":            {nil, http.StatusNoContent},
+		"keycloak is down": {errors.New("connection refused"), http.StatusServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sessions := &fakeSessions{err: tc.keycloakErr}
+			gw, key := gatewayWithKeycloak(fakeKeycloak{fakeSessions: sessions})
+			r := api.Mount(gw, testKeySet, realKeyfunc(t, &key.PublicKey), issuer)
+
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, authedRequest(t, http.MethodPost, "/logout", "", key))
+
+			if rec.Code != tc.want || sessions.gotSessionID != "sid-1" {
+				t.Fatalf("got %d for session %q, want %d for sid-1", rec.Code, sessions.gotSessionID, tc.want)
+			}
+			if cookies := rec.Result().Cookies(); len(cookies) != 1 || cookies[0].MaxAge >= 0 {
+				t.Fatalf("got %+v, want the cookie cleared either way", cookies)
+			}
+		})
 	}
 }
 
@@ -344,7 +382,7 @@ func TestChangePasswordHandler_DistinguishesEachUpstreamFailure(t *testing.T) {
 // may no longer have.
 func TestRefreshHandler_TenancyFailureIsReportedNotSilentlyReMinted(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	gw := service.New(&fakeVerifier{}, erroringTenancy{}, fakeSigner{}, nil, time.Hour)
+	gw := service.New(&fakeVerifier{}, erroringTenancy{}, fakeSigner{}, fakeKeycloak{fakeSessions: &fakeSessions{}}, time.Hour)
 	r := api.Mount(gw, testKeySet, realKeyfunc(t, &key.PublicKey), issuer)
 
 	rec := httptest.NewRecorder()

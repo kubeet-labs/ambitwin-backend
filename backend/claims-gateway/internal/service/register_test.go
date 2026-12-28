@@ -31,6 +31,27 @@ func (f *fakeRegistrar) CreateUser(_ context.Context, email, password, name stri
 	return f.err
 }
 
+type fakeSessions struct {
+	ended, signedOutElsewhere bool
+	err                       error
+	gotUserID, gotSessionID   string
+}
+
+func (f *fakeSessions) SessionOpen(_ context.Context, userID, sessionID string) (bool, error) {
+	f.gotUserID, f.gotSessionID = userID, sessionID
+	return !f.ended, f.err
+}
+
+func (f *fakeSessions) EndSession(_ context.Context, sessionID string) error {
+	f.ended, f.gotSessionID = true, sessionID
+	return f.err
+}
+
+func (f *fakeSessions) EndOtherSessions(_ context.Context, userID, keptSessionID string) error {
+	f.signedOutElsewhere, f.gotUserID, f.gotSessionID = true, userID, keptSessionID
+	return f.err
+}
+
 // fakeKeycloak joins the per-call fakes into the one Keycloak port.
 type fakeKeycloak struct {
 	*fakeAuthenticator
@@ -38,12 +59,13 @@ type fakeKeycloak struct {
 	*fakeProfileReader
 	*fakeProfileUpdater
 	*fakePasswordChanger
+	*fakeSessions
 }
 
 func newGatewayWithPasswordAuth(t *testing.T, verifier service.Verifier, auth *fakeAuthenticator, reg *fakeRegistrar) *service.Gateway {
 	t.Helper()
 	tenancy := &fakeTenancy{memberships: []authcontracts.Membership{{Domain: "unibo", Role: "standard_customer"}}}
-	keycloak := fakeKeycloak{auth, reg, &fakeProfileReader{}, &fakeProfileUpdater{}, &fakePasswordChanger{}}
+	keycloak := fakeKeycloak{auth, reg, &fakeProfileReader{}, &fakeProfileUpdater{}, &fakePasswordChanger{}, &fakeSessions{}}
 	return service.New(verifier, tenancy, &fakeSigner{}, keycloak, time.Hour)
 }
 

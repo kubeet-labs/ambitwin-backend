@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 
 type Client struct {
 	tokenURL     string
-	usersURL     string
+	adminURL     string
 	clientID     string
 	clientSecret string
 	http         *http.Client
@@ -26,7 +27,7 @@ func New(baseURL, realm, clientID, clientSecret string) *Client {
 	base := strings.TrimSuffix(baseURL, "/")
 	return &Client{
 		tokenURL:     base + "/realms/" + realm + "/protocol/openid-connect/token",
-		usersURL:     base + "/admin/realms/" + realm + "/users",
+		adminURL:     base + "/admin/realms/" + realm,
 		clientID:     clientID,
 		clientSecret: clientSecret,
 		http:         &http.Client{Timeout: 5 * time.Second},
@@ -77,7 +78,7 @@ func (c *Client) CreateUser(ctx context.Context, email, password, name string) e
 	if name != "" {
 		userFields["firstName"] = name
 	}
-	status, err := c.adminCall(ctx, http.MethodPost, "", userFields, nil)
+	status, err := c.adminCall(ctx, http.MethodPost, "/users", userFields, nil)
 	if err != nil {
 		return err
 	}
@@ -99,7 +100,7 @@ func (c *Client) GetUser(ctx context.Context, userID string) (email, name, pictu
 			Picture []string `json:"picture"`
 		} `json:"attributes"`
 	}
-	status, err := c.adminCall(ctx, http.MethodGet, "/"+userID, nil, &user)
+	status, err := c.adminCall(ctx, http.MethodGet, "/users/"+userID, nil, &user)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -125,7 +126,7 @@ func (c *Client) UpdateUser(ctx context.Context, userID, email, name string) err
 	if name != "" {
 		fields["firstName"] = name
 	}
-	status, err := c.adminCall(ctx, http.MethodPut, "/"+userID, fields, nil)
+	status, err := c.adminCall(ctx, http.MethodPut, "/users/"+userID, fields, nil)
 	if err != nil {
 		return err
 	}
@@ -142,7 +143,7 @@ func (c *Client) UpdateUser(ctx context.Context, userID, email, name string) err
 }
 
 func (c *Client) ResetPassword(ctx context.Context, userID, newPassword string) error {
-	status, err := c.adminCall(ctx, http.MethodPut, "/"+userID+"/reset-password",
+	status, err := c.adminCall(ctx, http.MethodPut, "/users/"+userID+"/reset-password",
 		map[string]any{"type": "password", "value": newPassword, "temporary": false}, nil)
 	if err != nil {
 		return err
@@ -157,7 +158,73 @@ func (c *Client) ResetPassword(ctx context.Context, userID, newPassword string) 
 	}
 }
 
-// adminCall sends one request to the users admin API; a 200 body is decoded into decoded when given.
+func (c *Client) SessionOpen(ctx context.Context, userID, sessionID string) (bool, error) {
+	sessionIDs, err := c.sessionIDs(ctx, userID)
+	if err != nil || !slices.Contains(sessionIDs, sessionID) {
+		return false, err
+	}
+	// Keycloak keeps the sessions of an account it disables
+	var user struct {
+		Enabled bool `json:"enabled"`
+	}
+	status, err := c.adminCall(ctx, http.MethodGet, "/users/"+userID, nil, &user)
+	if err == nil && status != http.StatusOK {
+		err = fmt.Errorf("keycloak admin API returned %d", status)
+	}
+	return user.Enabled, err
+}
+
+func (c *Client) EndSession(ctx context.Context, sessionID string) error {
+	status, err := c.adminCall(ctx, http.MethodDelete, "/sessions/"+sessionID, nil, nil)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusNoContent, http.StatusNotFound:
+		return nil
+	default:
+		return fmt.Errorf("keycloak admin API returned %d", status)
+	}
+}
+
+func (c *Client) EndOtherSessions(ctx context.Context, userID, keptSessionID string) error {
+	sessionIDs, err := c.sessionIDs(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, sessionID := range sessionIDs {
+		if sessionID == keptSessionID {
+			continue
+		}
+		if err := c.EndSession(ctx, sessionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sessionIDs lists the user's open sessions, none for an account that is gone.
+func (c *Client) sessionIDs(ctx context.Context, userID string) ([]string, error) {
+	var sessions []struct {
+		ID string `json:"id"`
+	}
+	status, err := c.adminCall(ctx, http.MethodGet, "/users/"+userID+"/sessions", nil, &sessions)
+	if err != nil {
+		return nil, err
+	}
+	switch status {
+	case http.StatusOK, http.StatusNotFound:
+		ids := make([]string, len(sessions))
+		for i, session := range sessions {
+			ids[i] = session.ID
+		}
+		return ids, nil
+	default:
+		return nil, fmt.Errorf("keycloak admin API returned %d", status)
+	}
+}
+
+// adminCall sends one request to the realm's admin API; a 200 body is decoded into decoded when given.
 func (c *Client) adminCall(ctx context.Context, method, path string, payload, decoded any) (int, error) {
 	adminToken, err := c.adminToken(ctx)
 	if err != nil {
@@ -171,7 +238,7 @@ func (c *Client) adminCall(ctx context.Context, method, path string, payload, de
 		}
 		body = bytes.NewReader(encoded)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, c.usersURL+path, body)
+	request, err := http.NewRequestWithContext(ctx, method, c.adminURL+path, body)
 	if err != nil {
 		return 0, err
 	}

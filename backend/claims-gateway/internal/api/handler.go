@@ -24,7 +24,7 @@ func Mount(gw *service.Gateway, publicKeySet []byte, verifyKeys keyfunc.Keyfunc,
 	r.Post("/exchange", exchangeHandler(gw))
 	r.Post("/login", loginHandler(gw))
 	r.Post("/register", registerHandler(gw))
-	r.Post("/logout", logoutHandler)
+	r.Post("/logout", logoutHandler(gw, verifyKeys, issuer))
 
 	r.Group(func(r chi.Router) {
 		r.Use(authmiddleware.RequireAuthentication(verifyKeys, issuer))
@@ -63,9 +63,18 @@ func verifyHandler(w http.ResponseWriter, _ *http.Request, claims authcontracts.
 	w.WriteHeader(http.StatusOK)
 }
 
-func logoutHandler(w http.ResponseWriter, _ *http.Request) {
-	setSessionCookie(w, "", -1)
-	w.WriteHeader(http.StatusNoContent)
+func logoutHandler(gw *service.Gateway, verifyKeys keyfunc.Keyfunc, issuer string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		setSessionCookie(w, "", -1)
+		// without a valid token there is no session to end
+		if claims, err := authmiddleware.Authenticate(r, verifyKeys, issuer); err == nil {
+			if err := gw.Logout(r.Context(), claims.SID); err != nil {
+				writeAuthError(w, err)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func meHandler(w http.ResponseWriter, _ *http.Request, claims authcontracts.StandardClaims) {
@@ -181,7 +190,7 @@ func changePasswordHandler(gw *service.Gateway) claimsHandler {
 			return
 		}
 
-		if err := gw.ChangePassword(r.Context(), claims.Sub, body.CurrentPassword, body.NewPassword); err != nil {
+		if err := gw.ChangePassword(r.Context(), claims, body.CurrentPassword, body.NewPassword); err != nil {
 			writeAuthError(w, err)
 			return
 		}
@@ -221,6 +230,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidIDToken):
 		http.Error(w, "invalid id token", http.StatusUnauthorized)
+	case errors.Is(err, service.ErrSessionEnded):
+		http.Error(w, "session ended", http.StatusUnauthorized)
 	case errors.Is(err, service.ErrInvalidCredentials):
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 	case errors.Is(err, service.ErrEmailTaken):

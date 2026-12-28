@@ -53,7 +53,9 @@ func kcClaims(sub, org string, roles ...string) service.IDTokenClaims {
 // --- tests ---
 
 func TestExchange_ExistingMember_SignsWithCurrentMemberships(t *testing.T) {
-	verifier := &fakeVerifier{claims: kcClaims("acc-1", "")}
+	identity := kcClaims("acc-1", "")
+	identity.SessionID = "kc-session-1"
+	verifier := &fakeVerifier{claims: identity}
 	tenancy := &fakeTenancy{memberships: []authcontracts.Membership{{Domain: "unibo", Role: "standard_customer"}}}
 	signer := &fakeSigner{}
 	gw := service.New(verifier, tenancy, signer, nil, time.Hour)
@@ -68,6 +70,9 @@ func TestExchange_ExistingMember_SignsWithCurrentMemberships(t *testing.T) {
 	if len(signer.lastClaims.Memberships) != 1 || signer.lastClaims.Memberships[0].Domain != "unibo" {
 		t.Fatalf("got %+v, want the existing unibo membership", signer.lastClaims.Memberships)
 	}
+	if signer.lastClaims.SID != "kc-session-1" {
+		t.Fatalf("got sid %q, want Keycloak's session id", signer.lastClaims.SID)
+	}
 }
 
 func TestRefreshSession_ReMintsWithCurrentTenancyMemberships(t *testing.T) {
@@ -75,7 +80,8 @@ func TestRefreshSession_ReMintsWithCurrentTenancyMemberships(t *testing.T) {
 	// Refresh must re-sign with the fresh set while preserving identity fields.
 	tenancy := &fakeTenancy{memberships: []authcontracts.Membership{{Domain: "kubeet.com", Role: "business_admin"}}}
 	signer := &fakeSigner{}
-	gw := service.New(&fakeVerifier{}, tenancy, signer, nil, time.Hour)
+	sessions := &fakeSessions{}
+	gw := service.New(&fakeVerifier{}, tenancy, signer, fakeKeycloak{fakeSessions: sessions}, time.Hour)
 
 	stale := authcontracts.StandardClaims{Sub: "acc-1", AccountName: "Ada", SID: "sid-1"}
 	tok, err := gw.RefreshSession(context.Background(), stale)
@@ -91,11 +97,33 @@ func TestRefreshSession_ReMintsWithCurrentTenancyMemberships(t *testing.T) {
 	if signer.lastClaims.Sub != "acc-1" || signer.lastClaims.AccountName != "Ada" {
 		t.Fatalf("identity fields not preserved: %+v", signer.lastClaims)
 	}
+	if sessions.gotUserID != "acc-1" || sessions.gotSessionID != "sid-1" {
+		t.Fatalf("asked Keycloak about (%q, %q), want the caller's own session", sessions.gotUserID, sessions.gotSessionID)
+	}
+}
+
+func TestRefreshSession_NeedsAnOpenKeycloakSession(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sessions *fakeSessions
+		want     error
+	}{
+		"session ended":    {&fakeSessions{ended: true}, service.ErrSessionEnded},
+		"keycloak is down": {&fakeSessions{err: errors.New("connection refused")}, service.ErrKeycloakUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gw := service.New(&fakeVerifier{}, &fakeTenancy{}, &fakeSigner{}, fakeKeycloak{fakeSessions: tc.sessions}, time.Hour)
+
+			token, err := gw.RefreshSession(context.Background(), mario)
+			if token != "" || !errors.Is(err, tc.want) {
+				t.Fatalf("got (%q, %v), want no token and %v", token, err, tc.want)
+			}
+		})
+	}
 }
 
 func TestRefreshSession_FailsClosed_WhenTenancyLookupErrors(t *testing.T) {
 	tenancy := &fakeTenancy{lookupErr: errors.New("connection refused")}
-	gw := service.New(&fakeVerifier{}, tenancy, &fakeSigner{}, nil, time.Hour)
+	gw := service.New(&fakeVerifier{}, tenancy, &fakeSigner{}, fakeKeycloak{fakeSessions: &fakeSessions{}}, time.Hour)
 
 	_, err := gw.RefreshSession(context.Background(), authcontracts.StandardClaims{Sub: "acc-1"})
 	if !errors.Is(err, service.ErrTenancyUnavailable) {

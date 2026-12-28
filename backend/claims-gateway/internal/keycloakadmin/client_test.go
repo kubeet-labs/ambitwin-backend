@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -372,6 +373,80 @@ func TestResetPassword_KeycloakUnavailableIsNotMistakenForNotFound(t *testing.T)
 	}
 }
 
+// keycloakWithSessions fakes one account; closed collects the ids of the sessions ended on it.
+func keycloakWithSessions(t *testing.T, enabled bool, open ...string) (srv *httptest.Server, closed *[]string) {
+	t.Helper()
+	closed = &[]string{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/realms/"+realm+"/protocol/openid-connect/token", adminTokenHandler)
+	mux.HandleFunc("GET /admin/realms/"+realm+"/users/"+testUserID, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]bool{"enabled": enabled})
+	})
+	mux.HandleFunc("GET /admin/realms/"+realm+"/users/"+testUserID+"/sessions", func(w http.ResponseWriter, _ *http.Request) {
+		sessions := []map[string]string{}
+		for _, id := range open {
+			sessions = append(sessions, map[string]string{"id": id})
+		}
+		_ = json.NewEncoder(w).Encode(sessions)
+	})
+	mux.HandleFunc("DELETE /admin/realms/"+realm+"/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !slices.Contains(open, r.PathValue("id")) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		*closed = append(*closed, r.PathValue("id"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv, closed
+}
+
+func TestSessionOpen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		enabled         bool
+		userID, session string
+		want            bool
+	}{
+		"still open":       {true, testUserID, "phone", true},
+		"ended":            {true, testUserID, "stolen", false},
+		"account disabled": {false, testUserID, "phone", false},
+		"account deleted":  {true, "gone", "phone", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := keycloakWithSessions(t, tc.enabled, "laptop", "phone")
+			got, err := keycloakadmin.New(srv.URL, realm, clientID, clientSecret).SessionOpen(context.Background(), tc.userID, tc.session)
+			if err != nil || got != tc.want {
+				t.Fatalf("got (%v, %v), want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestEndSession_AlreadyEndedIsNotAnError(t *testing.T) {
+	srv, closed := keycloakWithSessions(t, true, "laptop")
+	c := keycloakadmin.New(srv.URL, realm, clientID, clientSecret)
+	for _, id := range []string{"laptop", "long-gone"} {
+		if err := c.EndSession(context.Background(), id); err != nil {
+			t.Fatalf("ending %q: %v", id, err)
+		}
+	}
+	if !slices.Equal(*closed, []string{"laptop"}) {
+		t.Fatalf("closed %v, want only laptop", *closed)
+	}
+}
+
+func TestEndOtherSessions_KeepsTheCallersOwn(t *testing.T) {
+	srv, closed := keycloakWithSessions(t, true, "laptop", "phone", "stolen")
+	c := keycloakadmin.New(srv.URL, realm, clientID, clientSecret)
+	if err := c.EndOtherSessions(context.Background(), testUserID, "phone"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !slices.Equal(*closed, []string{"laptop", "stolen"}) {
+		t.Fatalf("closed %v, want everything but phone", *closed)
+	}
+}
+
 func TestPasswordPolicyRefusalIsAWeakPassword(t *testing.T) {
 	for body, wantWeak := range map[string]bool{
 		`{"error":"invalidPasswordMinLengthMessage","error_description":"Invalid password: minimum length 15."}`: true,
@@ -413,6 +488,8 @@ func callEachMethod(c *keycloakadmin.Client) map[string]func() error {
 		"GetUser":       func() error { _, _, _, err := c.GetUser(ctx, testUserID); return err },
 		"UpdateUser":    func() error { return c.UpdateUser(ctx, testUserID, "mario@unibo.it", "Mario") },
 		"ResetPassword": func() error { return c.ResetPassword(ctx, testUserID, "new-pw") },
+		"SessionOpen":   func() error { _, err := c.SessionOpen(ctx, testUserID, "sid-1"); return err },
+		"EndSession":    func() error { return c.EndSession(ctx, "sid-1") },
 	}
 }
 
@@ -465,6 +542,10 @@ func TestEveryMethod_UnexpectedStatusIsAnErrorNamingIt(t *testing.T) {
 		},
 		"ResetPassword": func(s *httptest.Server) error {
 			return keycloakadmin.New(s.URL, realm, clientID, clientSecret).ResetPassword(context.Background(), testUserID, "new-pw")
+		},
+		"SessionOpen": func(s *httptest.Server) error {
+			_, err := keycloakadmin.New(s.URL, realm, clientID, clientSecret).SessionOpen(context.Background(), testUserID, "sid-1")
+			return err
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -55,7 +55,7 @@ func fakeIdP(t *testing.T, key *rsa.PrivateKey) *httptest.Server {
 func signIDToken(t *testing.T, key *rsa.PrivateKey, issuer string, claims jwt.MapClaims) string {
 	t.Helper()
 	base := jwt.MapClaims{
-		"iss": issuer, "aud": clientID, "sub": "acc-1",
+		"iss": issuer, "aud": clientID, "sub": "acc-1", "sid": "kc-session-1",
 		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
 	}
 	for k, v := range claims {
@@ -93,7 +93,7 @@ func TestVerify_AcceptsAValidIDToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if claims.Sub != "acc-1" || claims.PreferredUsername != "mario@unibo.it" || !claims.EmailVerified {
+	if claims.Sub != "acc-1" || claims.SessionID != "kc-session-1" || claims.PreferredUsername != "mario@unibo.it" || !claims.EmailVerified {
 		t.Fatalf("got %+v", claims)
 	}
 	if claims.Organization != "unibo" {
@@ -163,6 +163,17 @@ func TestVerify_AcceptsMultiValueAudienceContainingClientID(t *testing.T) {
 	tok := signIDToken(t, key, srv.URL, jwt.MapClaims{"aud": []string{"some-other-client", clientID}})
 	if _, err := v.Verify(context.Background(), tok); err != nil {
 		t.Fatalf("expected a multi-value audience containing %q to verify: %v", clientID, err)
+	}
+}
+
+func TestVerify_RejectsATokenWithNoSession(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	srv := fakeIdP(t, key)
+	defer srv.Close()
+	v, _ := oidcverifier.New(context.Background(), srv.URL, srv.URL, clientID)
+
+	if _, err := v.Verify(context.Background(), signIDToken(t, key, srv.URL, jwt.MapClaims{"sid": ""})); err == nil {
+		t.Fatal("expected a token with no session id to be rejected: it could never be renewed")
 	}
 }
 

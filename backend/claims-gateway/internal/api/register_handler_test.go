@@ -33,6 +33,23 @@ func (f *fakeRegistrar) CreateUser(_ context.Context, _, _, name string) error {
 	return f.err
 }
 
+type fakeSessions struct {
+	ended        bool
+	err          error
+	gotSessionID string
+}
+
+func (f *fakeSessions) SessionOpen(context.Context, string, string) (bool, error) {
+	return !f.ended, f.err
+}
+
+func (f *fakeSessions) EndSession(_ context.Context, sessionID string) error {
+	f.gotSessionID = sessionID
+	return f.err
+}
+
+func (f *fakeSessions) EndOtherSessions(context.Context, string, string) error { return f.err }
+
 // fakeKeycloak joins the per-call fakes into the one Keycloak port.
 type fakeKeycloak struct {
 	*fakeAuthenticator
@@ -40,13 +57,14 @@ type fakeKeycloak struct {
 	*fakeProfileReader
 	*fakeProfileUpdater
 	*fakePasswordChanger
+	*fakeSessions
 }
 
 func gatewayWithPasswordAuth(auth *fakeAuthenticator, reg *fakeRegistrar) *service.Gateway {
 	return service.New(
 		&fakeVerifier{claims: service.IDTokenClaims{Sub: "acc-1", PreferredUsername: "mario"}},
 		&fakeTenancy{memberships: []authcontracts.Membership{{Domain: "unibo", Role: "standard_customer"}}},
-		fakeSigner{}, fakeKeycloak{auth, reg, &fakeProfileReader{}, &fakeProfileUpdater{}, &fakePasswordChanger{}}, time.Hour,
+		fakeSigner{}, fakeKeycloak{auth, reg, &fakeProfileReader{}, &fakeProfileUpdater{}, &fakePasswordChanger{}, &fakeSessions{}}, time.Hour,
 	)
 }
 

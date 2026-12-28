@@ -21,13 +21,17 @@ func (g *Gateway) UpdateProfile(ctx context.Context, current authcontracts.Stand
 	return g.RefreshSession(ctx, current)
 }
 
-func (g *Gateway) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error {
-	email, _, _, err := g.keycloak.GetUser(ctx, userID)
+// ChangePassword signs the account out everywhere but in the caller's own session.
+func (g *Gateway) ChangePassword(ctx context.Context, current authcontracts.StandardClaims, currentPassword, newPassword string) error {
+	email, _, _, err := g.keycloak.GetUser(ctx, current.Sub)
 	if err != nil {
 		return keycloakError(err, ErrUserNotFound)
 	}
 	if _, err := g.keycloak.PasswordGrant(ctx, email, currentPassword); err != nil {
 		return keycloakError(err, ErrInvalidCredentials)
 	}
-	return keycloakError(g.keycloak.ResetPassword(ctx, userID, newPassword), ErrUserNotFound, ErrWeakPassword)
+	if err := g.keycloak.ResetPassword(ctx, current.Sub, newPassword); err != nil {
+		return keycloakError(err, ErrUserNotFound, ErrWeakPassword)
+	}
+	return keycloakError(g.keycloak.EndOtherSessions(ctx, current.Sub, current.SID))
 }
