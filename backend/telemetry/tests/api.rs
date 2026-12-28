@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::json;
 use support::test_app::TestApp;
-use support::test_app::{INGEST_SECRET, claims_with, test_app, test_app_with_simulators};
+use support::test_app::{INGEST_SECRET, claims_with, test_app, test_app_with};
 use support::{fresh_db, seed_building};
 use telemetry::adapters::ingest_auth::IngestKey;
 use telemetry_schema::MetricsDiscoveryResponse;
@@ -818,6 +818,13 @@ async fn sensors_are_listed_by_name_with_the_actions_their_driver_supports() {
     assert_eq!(body["data"][1]["actions"], json!([]));
 }
 
+/// Like `sensor_app`, with `device` as the only address a command may reach.
+async fn command_app(label: &str, device: &wiremock::MockServer) -> support::test_app::TestApp {
+    let pool = fresh_db(label).await;
+    seed_building(&pool, "b1", &["r1", "r2"]).await;
+    test_app_with(pool, vec!["eng"], "", &device.uri()).await
+}
+
 async fn device_sensor(
     app: &support::test_app::TestApp,
     room: serde_json::Value,
@@ -858,8 +865,8 @@ async fn device() -> wiremock::MockServer {
 
 #[tokio::test]
 async fn an_action_reaches_an_outdoor_sensor_by_its_id_alone() {
-    let app = sensor_app("actionoutdoor").await;
     let server = device().await;
+    let app = command_app("actionoutdoor", &server).await;
     let sensor_id = device_sensor(&app, json!(null), &server.uri()).await;
 
     let (status, _) = app
@@ -875,8 +882,8 @@ async fn an_action_reaches_an_outdoor_sensor_by_its_id_alone() {
 
 #[tokio::test]
 async fn an_action_ignores_a_stale_room_from_the_client() {
-    let app = sensor_app("actionstaleroom").await;
     let server = device().await;
+    let app = command_app("actionstaleroom", &server).await;
     let sensor_id = device_sensor(&app, json!("r1"), &server.uri()).await;
 
     let (status, _) = app
@@ -890,10 +897,65 @@ async fn an_action_ignores_a_stale_room_from_the_client() {
     assert_eq!(status, StatusCode::OK);
 }
 
+async fn internal_service() -> wiremock::MockServer {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(any())
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn a_command_cannot_reach_an_address_nobody_listed() {
+    let internal = internal_service().await;
+    let listed = wiremock::MockServer::start().await;
+    let app = command_app("actionunlisted", &listed).await;
+    let endpoint = format!("{}/admin#", internal.uri());
+    let sensor_id = device_sensor(&app, json!(null), &endpoint).await;
+
+    let (status, _) = app
+        .send_json(
+            "POST",
+            "/executeAction",
+            Some(&staff()),
+            set_target("b1", &sensor_id, json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(internal.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_listed_device_cannot_redirect_a_command_elsewhere() {
+    let internal = internal_service().await;
+    let listed = wiremock::MockServer::start().await;
+    wiremock::Mock::given(any())
+        .respond_with(
+            wiremock::ResponseTemplate::new(307)
+                .insert_header("location", format!("{}/admin", internal.uri())),
+        )
+        .mount(&listed)
+        .await;
+    let app = command_app("actionredirect", &listed).await;
+    let sensor_id = device_sensor(&app, json!(null), &listed.uri()).await;
+
+    let (status, _) = app
+        .send_json(
+            "POST",
+            "/executeAction",
+            Some(&staff()),
+            set_target("b1", &sensor_id, json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(internal.received_requests().await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_target_outside_the_range_is_refused_before_the_device() {
-    let app = sensor_app("actionrange").await;
     let server = wiremock::MockServer::start().await;
+    let app = command_app("actionrange", &server).await;
     let sensor_id = device_sensor(&app, json!("r1"), &server.uri()).await;
 
     let (status, body) = app
@@ -911,8 +973,8 @@ async fn a_target_outside_the_range_is_refused_before_the_device() {
 
 #[tokio::test]
 async fn a_device_that_hangs_past_the_timeout_is_a_bad_gateway() {
-    let app = sensor_app("actionhang").await;
     let server = wiremock::MockServer::start().await;
+    let app = command_app("actionhang", &server).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .respond_with(
             wiremock::ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(7)),
@@ -934,8 +996,8 @@ async fn a_device_that_hangs_past_the_timeout_is_a_bad_gateway() {
 
 #[tokio::test]
 async fn an_action_cannot_reach_another_buildings_sensor() {
-    let app = sensor_app("actionscope").await;
     let server = wiremock::MockServer::start().await;
+    let app = command_app("actionscope", &server).await;
     let sensor_id = device_sensor(&app, json!("r1"), &server.uri()).await;
 
     let (status, _) = app
@@ -1408,7 +1470,7 @@ async fn simulation_app(label: &str, sensor: &MockServer, aq: &MockServer) -> Te
         "sensor-simulator": { "url": sensor.uri(), "kinds": ["temperature", "people_count"] },
         "aq-simulator": { "url": aq.uri(), "kinds": ["air_quality"] },
     });
-    test_app_with_simulators(pool, vec!["eng"], &simulators.to_string()).await
+    test_app_with(pool, vec!["eng"], &simulators.to_string(), "").await
 }
 
 async fn received(server: &MockServer, path: &str) -> Vec<serde_json::Value> {

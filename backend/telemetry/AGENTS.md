@@ -91,7 +91,7 @@ delete}`, validates every item before writing, returns `422` with per-item `{ref
 message}` and writes nothing if any item is bad, else applies all in one transaction. Ids are server-generated UUIDs;
 `room_id` null = outdoors. Positions live in digital-twin, never here. Actions find the
 device by `(building_id, sensor_id)` — never by room, or an outdoor or moved sensor is
-unreachable. A router must name the `area` it covers, unique in its building; no other device has one.
+unreachable. A command goes only to an origin listed in `DEVICE_ORIGINS` (empty: none), because users write the endpoint. A router must name the `area` it covers, unique in its building; no other device has one.
 
 **Simulators are told what to simulate at start, and only then.** `PUT /simulation/buildings/{id}`
 reads the building's sensors and sends each simulator in `SIMULATORS` the ones whose kind it

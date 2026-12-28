@@ -613,8 +613,9 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "404":
           description: >
-            Unknown metric, an action the metric does not declare, or a sensor
-            with no driver/endpoint binding for that action.
+            Unknown metric, an action the metric does not declare, a sensor
+            with no driver/endpoint binding for that action, or an endpoint
+            the deployment does not list in `DEVICE_ORIGINS`.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
