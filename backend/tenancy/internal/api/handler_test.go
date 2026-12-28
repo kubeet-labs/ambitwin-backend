@@ -134,18 +134,23 @@ func TestCreateSubdomain_RequiresBusinessAdminOfParent(t *testing.T) {
 	}
 }
 
-func TestListSubdomains_OnlyAuthenticationRequired(t *testing.T) {
+// 404 and not 403: a hidden domain does not exist for who is not in it
+func TestListSubdomains_OnlyForMembersOfTheParent(t *testing.T) {
 	r, _ := acmeWith(t, map[string]string{})
 	do(r, userRequest(t, http.MethodPost, "/domains/acme/subdomains", admin, adminOf("acme"), []byte(`{"name":"acme-eng","displayName":"Eng"}`)))
 
-	rec := do(r, userRequest(t, http.MethodGet, "/domains/acme/subdomains", outsider, nil, nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("got %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	var subdomains []map[string]string
-	_ = json.Unmarshal(rec.Body.Bytes(), &subdomains)
-	if len(subdomains) != 1 || subdomains[0]["name"] != "acme-eng" {
-		t.Fatalf("got %+v", subdomains)
+	for _, caller := range []struct {
+		domain, role string
+		want         int
+	}{
+		{"globex", "admin", http.StatusNotFound},
+		{"acme", "standard_customer", http.StatusOK},
+	} {
+		memberships := []map[string]string{{"domain": caller.domain, "role": caller.role}}
+		rec := do(r, userRequest(t, http.MethodGet, "/domains/acme/subdomains", outsider, memberships, nil))
+		if listed := strings.Contains(rec.Body.String(), "acme-eng"); rec.Code != caller.want || listed != (caller.want == http.StatusOK) {
+			t.Errorf("%s in %s: got %d %s, want %d", caller.role, caller.domain, rec.Code, rec.Body.String(), caller.want)
+		}
 	}
 }
 
