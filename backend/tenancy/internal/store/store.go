@@ -16,7 +16,7 @@ type Domain struct {
 	ID          string
 	Name        string
 	DisplayName string
-	JoinPolicy  string // "open-via-idp" | "invite-only"
+	JoinPolicy  string // "open-via-idp" | "company-login" | "invite-only"
 	ParentID    string
 	IsPublic    bool // shows in the public "browse domains" listing
 	MemberCount int

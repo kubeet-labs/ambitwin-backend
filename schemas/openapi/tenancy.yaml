@@ -49,9 +49,10 @@ components:
 
     JoinPolicy:
       type: string
-      enum: [invite-only, open-via-idp]
+      enum: [invite-only, company-login, open-via-idp]
       description: |
         `open-via-idp` lets anyone join by themselves; `invite-only` needs an invite or a code.
+        `company-login` takes in, at their first sign-in, the people the organization's own login vouches for.
         The value is not checked on create: any other string is stored and acts as invite-only.
 
     Domain:

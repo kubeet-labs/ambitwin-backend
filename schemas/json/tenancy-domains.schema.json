@@ -47,7 +47,7 @@
         "joinPolicy": {
           "type": "string",
           "minLength": 1,
-          "$comment": "open-via-idp or invite-only."
+          "$comment": "open-via-idp, company-login or invite-only."
         },
         "parentId": {
           "type": "string",
