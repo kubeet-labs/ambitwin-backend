@@ -355,7 +355,16 @@ func (h *handler) createSubdomain(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listSubdomains(w http.ResponseWriter, r *http.Request) {
-	subs, err := h.svc.ListSubdomains(r.Context(), chi.URLParam(r, "domain"))
+	claims, _ := authmiddleware.FromContext(r.Context())
+	parent := chi.URLParam(r, "domain")
+
+	// the list has hidden subdomains too; 404 so a hidden parent stays hidden
+	if roleIn(claims.Memberships, parent) == "" {
+		writeErr(w, service.ErrDomainNotFound)
+		return
+	}
+
+	subs, err := h.svc.ListSubdomains(r.Context(), parent)
 	if err != nil {
 		writeErr(w, err)
 		return

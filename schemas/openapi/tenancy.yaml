@@ -250,6 +250,7 @@ paths:
     get:
       tags: [Domains]
       summary: List a domain's subdomains
+      description: Hidden ones included, so only a member of the parent may ask.
       responses:
         '200':
           description: The domain's direct children.
@@ -259,7 +260,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Domain' }
         '404':
-          description: '`domain not found`'
+          description: '`domain not found`: no such domain, or the caller is not a member.'
           content: { text/plain: { schema: { type: string } } }
     post:
       tags: [Domains]
