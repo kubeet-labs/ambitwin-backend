@@ -144,6 +144,22 @@ func TestUpdateProfile_KeepsExistingAccountNameWhenNameNotChanged(t *testing.T) 
 	}
 }
 
+func TestUpdateProfile_ReadsMembershipsAgain(t *testing.T) {
+	gw, signer := newGatewayWithProfileManagement(t, &fakeProfileReader{}, &fakeProfileUpdater{}, &fakePasswordChanger{}, &fakeAuthenticator{})
+
+	demoted := authcontracts.StandardClaims{
+		Sub:         "acc-1",
+		Memberships: []authcontracts.Membership{{Domain: "unibo", Role: "business_admin"}},
+	}
+	if _, err := gw.UpdateProfile(context.Background(), demoted, "", ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := signer.lastClaims.Memberships; len(got) != 1 || got[0].Role != "standard_customer" {
+		t.Fatalf("got %+v, want the role tenancy holds now", got)
+	}
+}
+
 func TestChangePassword_VerifiesCurrentPasswordBeforeResetting(t *testing.T) {
 	reader := &fakeProfileReader{email: "mario@unibo.it"}
 	changer := &fakePasswordChanger{}

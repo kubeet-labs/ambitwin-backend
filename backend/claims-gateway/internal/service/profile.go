@@ -18,8 +18,7 @@ func (g *Gateway) UpdateProfile(ctx context.Context, current authcontracts.Stand
 	if name != "" {
 		current.AccountName = name
 	}
-
-	return g.signer.Sign(current, g.ttl)
+	return g.RefreshSession(ctx, current)
 }
 
 func (g *Gateway) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error {
