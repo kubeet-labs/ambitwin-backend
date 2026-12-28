@@ -15,6 +15,8 @@ services:
       - DIGITAL_TWIN_URL=http://digital-twin:3000
       # Which simulator simulates which device kind; a kind no simulator claims is never sent.
       - 'SIMULATORS={"sensor-simulator":{"url":"http://sensor-simulator:3000","kinds":["temperature","people_count"]},"aq-simulator":{"url":"http://aq-simulator:3000","kinds":["air_quality"]},"ap-simulator":{"url":"http://ap-simulator:3000","kinds":["router"]}}'
+      # The only addresses a device command may reach; empty means none.
+      - DEVICE_ORIGINS=http://sensor-simulator:3000
       - TELEMETRY_INGEST_SECRET=${TELEMETRY_INGEST_SECRET}
       - TELEMETRY_DEVICE_MASTER_KEY=${TELEMETRY_DEVICE_MASTER_KEY}
       - PORT=3000

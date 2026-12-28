@@ -37,14 +37,15 @@ pub const BINDINGS: &str = r#"{
 }"#;
 
 pub async fn test_app(pool: PgPool, domains: Vec<&str>) -> TestApp {
-    test_app_with_simulators(pool, domains, "").await
+    test_app_with(pool, domains, "", "").await
 }
 
-/// `simulators` is a `SIMULATORS` value; blank configures none.
-pub async fn test_app_with_simulators(
+/// `simulators` is a `SIMULATORS` value and `device_origins` a `DEVICE_ORIGINS` one; blank configures none.
+pub async fn test_app_with(
     pool: PgPool,
     domains: Vec<&str>,
     simulators: &str,
+    device_origins: &str,
 ) -> TestApp {
     let registry = Arc::new(PluginRegistry::new(telemetry::plugins::all()).unwrap());
 
@@ -80,7 +81,9 @@ pub async fn test_app_with_simulators(
             domains: domains.iter().map(|d| (*d).to_owned()).collect(),
             refuse: false,
         }),
-        dispatch: Arc::new(HttpDispatch::from_json(pool.clone(), BINDINGS).unwrap()),
+        dispatch: Arc::new(
+            HttpDispatch::from_json(pool.clone(), BINDINGS, device_origins).unwrap(),
+        ),
         clock: Arc::new(FixedClock::default()),
         device_keys,
         simulation,

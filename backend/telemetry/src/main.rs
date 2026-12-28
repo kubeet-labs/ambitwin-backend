@@ -94,7 +94,11 @@ async fn main() -> anyhow::Result<()> {
         alerts: kafka.clone(),
         registration_events: kafka,
         directory: Arc::new(TwinDirectory::new(twin_url)),
-        dispatch: Arc::new(HttpDispatch::from_json(pool.clone(), BINDINGS)?),
+        dispatch: Arc::new(HttpDispatch::from_json(
+            pool.clone(),
+            BINDINGS,
+            &env_or("DEVICE_ORIGINS", ""),
+        )?),
         clock: Arc::new(SystemClock),
         device_keys,
         simulation,
