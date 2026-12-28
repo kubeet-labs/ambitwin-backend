@@ -101,6 +101,10 @@ def buildings_from(answer: dict[str, Any], site: Site) -> list[Building]:
 def _access_point(router: dict[str, str], site: Site) -> AccessPoint | None:
     sensor_id = router["sensorId"]
     url = router.get("endpoint")
+    # anyone who edits the building can write the endpoint, and the login is about to go there
+    if url is not None and not site.lists(url):
+        print(f"router {sensor_id}: {url!r} is not in routerHosts, skipped", file=sys.stderr)
+        return None
     if url is None and site.endpoint_template:
         url = site.endpoint_template.format(sensorId=sensor_id)
     if url is None:

@@ -1,5 +1,6 @@
 import json
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,8 @@ from app.routers import SyncError, buildings_from, fetch_routers, parse_answer, 
 _FIXTURES = Path(__file__).resolve().parents[3] / "schemas" / "fixtures"
 REQUEST = json.loads((_FIXTURES / "collector-request.json").read_text())
 ROUTERS = json.loads((_FIXTURES / "collector-routers.json").read_text())
-SITE = Site(RouterLogin("collector", "secret", ("wlan0",)))
+LOGIN = RouterLogin("collector", "secret", ("wlan0",))
+SITE = Site(LOGIN, router_hosts=frozenset({"10.0.4.12", "10.0.4.90", "10.1.0.3"}))
 
 
 def _answer(name: str) -> dict:
@@ -55,13 +57,13 @@ def test_a_router_without_an_endpoint_is_skipped_unless_the_site_has_a_template(
     # The first building's third router sits in no room; it is polled like any other.
     assert [len(b.ap) for b in buildings_from(answer, SITE)] == [2, 1]
 
-    templated = Site(SITE.login, endpoint_template="http://ap-simulator:3000/{sensorId}/ubus")
+    templated = Site(LOGIN, endpoint_template="http://ap-simulator:3000/{sensorId}/ubus")
     aula = buildings_from(answer, templated)[0]
-    assert aula.ap[1].url == "http://ap-simulator:3000/f7081920-3b4c-4d5e-9f60-718293a4b5c6/ubus"
+    assert aula.ap[0].url == "http://ap-simulator:3000/f7081920-3b4c-4d5e-9f60-718293a4b5c6/ubus"
 
 
 def test_a_per_router_override_replaces_the_site_login():
-    site = Site(SITE.login, overrides={"e6f70819-2a3b-4c4d-8e5f-60718293a4b5": {"password": "x"}})
+    site = replace(SITE, overrides={"e6f70819-2a3b-4c4d-8e5f-60718293a4b5": {"password": "x"}})
     aula = buildings_from(_answer("two buildings, one router without driver or endpoint"), site)[0]
     assert aula.ap[0].password == "x"
 
@@ -69,6 +71,28 @@ def test_a_per_router_override_replaces_the_site_login():
 def test_a_building_left_with_no_reachable_router_is_dropped():
     answer = {"buildings": [{"buildingId": "b1", "routers": [{"sensorId": "r", "roomId": "a"}]}]}
     assert buildings_from(answer, SITE) == []
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "polled"),
+    [
+        ("http://10.0.4.12/ubus", True),
+        ("http://AP-Hall.lan:8080/ubus", True),
+        ("http://10.0.5.12/ubus", False),
+        ("http://10.0.4.12@thief.example/ubus", False),
+        ("http://10.0.4.12.thief.example/ubus", False),
+        ("file://10.0.4.12/etc/passwd", False),
+        ("http://[bad/ubus", False),
+    ],
+)
+def test_the_login_goes_only_to_a_host_the_site_lists(endpoint, polled):
+    site = Site.from_json(
+        {"ubus": {"username": "c"}, "routerHosts": ["10.0.4.0/24", "ap-hall.lan"]}
+    )
+    answer = {
+        "buildings": [{"buildingId": "b1", "routers": [{"sensorId": "r", "endpoint": endpoint}]}]
+    }
+    assert bool(buildings_from(answer, site)) is polled
 
 
 class _Response:

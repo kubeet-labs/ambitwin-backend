@@ -112,6 +112,12 @@ def test_the_site_defaults_to_wlan0_no_template_and_a_five_minute_sync(tmp_path)
     assert config.sync_interval == DEFAULT_SYNC_INTERVAL
 
 
+@pytest.mark.parametrize("hosts", ["10.0.4.12", [""], [7], ["10.0.4.12/24"]])
+def test_a_malformed_router_host_list_raises(tmp_path, hosts):
+    with pytest.raises(ValueError, match=r"routerHosts|host bits"):
+        Config([]).load_from_config_file(_write(tmp_path, dict(SITE, routerHosts=hosts)))
+
+
 def test_a_missing_router_login_raises(tmp_path):
     with pytest.raises(ValueError, match=r"(?i)ubus"):
         Config([]).load_from_config_file(_write(tmp_path, {}))
