@@ -16,6 +16,8 @@ def is_limited(path):
 
 assert realm["bruteForceProtected"] is True
 assert "length(15)" in realm["passwordPolicy"]
+# the browser never touches the Keycloak session, so a shorter idle limit is the real session length
+assert realm["ssoSessionIdleTimeout"] == realm["ssoSessionMaxLifespan"] == 12 * 60 * 60
 for client in realm["clients"]:
     assert client.get("secret", "${").startswith("${"), f"{client['clientId']}: secret in git"
 

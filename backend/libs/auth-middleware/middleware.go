@@ -35,30 +35,37 @@ func extractToken(r *http.Request) string {
 	return ""
 }
 
-// RequireAuthentication verifies the gateway JWT: RS256 only, pinned issuer, exp required.
+// Authenticate verifies the gateway JWT the request carries: RS256 only, pinned issuer, exp required.
+func Authenticate(r *http.Request, jwks keyfunc.Keyfunc, issuer string) (authcontracts.StandardClaims, error) {
+	raw := extractToken(r)
+	if raw == "" {
+		return authcontracts.StandardClaims{}, errors.New("unauthenticated")
+	}
+
+	token, err := jwt.Parse(raw, jwks.Keyfunc,
+		jwt.WithValidMethods([]string{"RS256"}), // token with a different alg
+		jwt.WithIssuer(issuer),                  // token with a different signer
+		jwt.WithExpirationRequired(),            // token that never expires
+	)
+	if err != nil || !token.Valid {
+		return authcontracts.StandardClaims{}, errors.New("invalid token")
+	}
+
+	// a verified token is header.payload.signature
+	claims, err := claimsFromPayload(strings.Split(raw, ".")[1])
+	if err != nil {
+		return authcontracts.StandardClaims{}, errors.New("invalid token claims")
+	}
+	return claims, nil
+}
+
+// RequireAuthentication refuses with 401 a request Authenticate refuses.
 func RequireAuthentication(jwks keyfunc.Keyfunc, issuer string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			raw := extractToken(r)
-			if raw == "" {
-				http.Error(w, "unauthenticated", http.StatusUnauthorized)
-				return
-			}
-
-			token, err := jwt.Parse(raw, jwks.Keyfunc,
-				jwt.WithValidMethods([]string{"RS256"}), // token with a different alg
-				jwt.WithIssuer(issuer),                  // token with a different signer
-				jwt.WithExpirationRequired(),            // token that never expires
-			)
-			if err != nil || !token.Valid {
-				http.Error(w, "invalid token", http.StatusUnauthorized)
-				return
-			}
-
-			// a verified token is header.payload.signature
-			claims, err := claimsFromPayload(strings.Split(raw, ".")[1])
+			claims, err := Authenticate(r, jwks, issuer)
 			if err != nil {
-				http.Error(w, "invalid token claims", http.StatusUnauthorized)
+				http.Error(w, err.Error(), http.StatusUnauthorized)
 				return
 			}
 

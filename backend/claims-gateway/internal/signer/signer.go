@@ -7,7 +7,6 @@ import (
 
 	"github.com/MicahParks/jwkset"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 
 	authcontracts "github.com/NickGhignatti/ambitwin/server/auth-contracts"
 )
@@ -23,9 +22,6 @@ func New(key *rsa.PrivateKey, kid, issuer string) *Signer {
 }
 
 func (s *Signer) Sign(claims authcontracts.StandardClaims, ttl time.Duration) (string, error) {
-	if claims.SID == "" {
-		claims.SID = uuid.NewString()
-	}
 	memberships := claims.Memberships
 	if memberships == nil {
 		memberships = []authcontracts.Membership{}

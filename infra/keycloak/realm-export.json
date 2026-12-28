@@ -9,6 +9,8 @@
   "bruteForceProtected": true,
   "passwordPolicy": "length(15) and notUsername(undefined)",
   "loginWithEmailAllowed": true,
+  "ssoSessionIdleTimeout": 43200,
+  "ssoSessionMaxLifespan": 43200,
   "roles": {
     "realm": [
       { "name": "admin", "description": "Platform-wide administrator" },

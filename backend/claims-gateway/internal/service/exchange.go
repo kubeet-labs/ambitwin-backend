@@ -13,11 +13,13 @@ var (
 	ErrInvalidIDToken     = errors.New("invalid id token")
 	ErrTenancyUnavailable = errors.New("tenancy unavailable")
 	ErrInviteOnly         = errors.New("domain is invite-only")
+	ErrSessionEnded       = errors.New("session ended")
 )
 
 // IDTokenClaims is what the gateway needs out of a verified IdP token.
 type IDTokenClaims struct {
 	Sub               string
+	SessionID         string // the Keycloak session this sign-in opened
 	PreferredUsername string
 	Name              string // Keycloak's "full name" claim; "" if the account has no first/last name set
 	EmailVerified     bool
@@ -53,6 +55,10 @@ type Keycloak interface {
 	UpdateUser(ctx context.Context, userID, email, name string) error
 	// ResetPassword sets the password without checking the old one; the caller checks it first.
 	ResetPassword(ctx context.Context, userID, newPassword string) error
+	// SessionOpen is false once the session ended, expired, or its account is disabled or gone.
+	SessionOpen(ctx context.Context, userID, sessionID string) (bool, error)
+	EndSession(ctx context.Context, sessionID string) error
+	EndOtherSessions(ctx context.Context, userID, keptSessionID string) error
 }
 
 type Gateway struct {
@@ -90,17 +96,30 @@ func (g *Gateway) Exchange(ctx context.Context, rawIDToken string) (string, erro
 	return g.signer.Sign(authcontracts.StandardClaims{
 		Sub:         identity.Sub,
 		AccountName: accountName(identity),
+		SID:         identity.SessionID,
 		Memberships: memberships,
 	}, g.ttl)
 }
 
+// RefreshSession signs a new token with current memberships, as long as Keycloak still knows the session.
 func (g *Gateway) RefreshSession(ctx context.Context, current authcontracts.StandardClaims) (string, error) {
+	open, err := g.keycloak.SessionOpen(ctx, current.Sub, current.SID)
+	if err != nil {
+		return "", keycloakError(err)
+	}
+	if !open {
+		return "", ErrSessionEnded
+	}
 	memberships, err := g.tenancy.MembershipsFor(ctx, current.Sub)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrTenancyUnavailable, err)
 	}
 	current.Memberships = memberships
 	return g.signer.Sign(current, g.ttl)
+}
+
+func (g *Gateway) Logout(ctx context.Context, sessionID string) error {
+	return keycloakError(g.keycloak.EndSession(ctx, sessionID))
 }
 
 func accountName(identity IDTokenClaims) string {

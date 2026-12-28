@@ -49,9 +49,12 @@ func newGatewayWithProfileManagement(
 	auth *fakeAuthenticator,
 ) (*service.Gateway, *fakeSigner) {
 	t.Helper()
+	return newGatewayWithKeycloak(fakeKeycloak{auth, &fakeRegistrar{}, reader, updater, changer, &fakeSessions{}})
+}
+
+func newGatewayWithKeycloak(keycloak fakeKeycloak) (*service.Gateway, *fakeSigner) {
 	tenancy := &fakeTenancy{memberships: []authcontracts.Membership{{Domain: "unibo", Role: "standard_customer"}}}
 	signer := &fakeSigner{}
-	keycloak := fakeKeycloak{auth, &fakeRegistrar{}, reader, updater, changer}
 	return service.New(&fakeVerifier{}, tenancy, signer, keycloak, time.Hour), signer
 }
 
@@ -160,13 +163,15 @@ func TestUpdateProfile_ReadsMembershipsAgain(t *testing.T) {
 	}
 }
 
+var mario = authcontracts.StandardClaims{Sub: "acc-1", SID: "sid-1"}
+
 func TestChangePassword_VerifiesCurrentPasswordBeforeResetting(t *testing.T) {
 	reader := &fakeProfileReader{email: "mario@unibo.it"}
 	changer := &fakePasswordChanger{}
 	auth := &fakeAuthenticator{idToken: "raw-id-token"}
 	gw, _ := newGatewayWithProfileManagement(t, reader, &fakeProfileUpdater{}, changer, auth)
 
-	err := gw.ChangePassword(context.Background(), "acc-1", "correct-current-password", "new-s3cret!")
+	err := gw.ChangePassword(context.Background(), mario, "correct-current-password", "new-s3cret!")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -184,7 +189,7 @@ func TestChangePassword_RejectsWrongCurrentPassword(t *testing.T) {
 	auth := &fakeAuthenticator{err: service.ErrInvalidCredentials}
 	gw, _ := newGatewayWithProfileManagement(t, reader, &fakeProfileUpdater{}, changer, auth)
 
-	err := gw.ChangePassword(context.Background(), "acc-1", "wrong-password", "new-s3cret!")
+	err := gw.ChangePassword(context.Background(), mario, "wrong-password", "new-s3cret!")
 	if !errors.Is(err, service.ErrInvalidCredentials) {
 		t.Fatalf("got %v, want ErrInvalidCredentials", err)
 	}
@@ -199,7 +204,7 @@ func TestChangePassword_DoesNotResetWhenProfileLookupFails(t *testing.T) {
 	auth := &fakeAuthenticator{idToken: "raw-id-token"}
 	gw, _ := newGatewayWithProfileManagement(t, reader, &fakeProfileUpdater{}, changer, auth)
 
-	err := gw.ChangePassword(context.Background(), "acc-1", "x", "new-s3cret!")
+	err := gw.ChangePassword(context.Background(), mario, "x", "new-s3cret!")
 	if err == nil {
 		t.Fatal("expected ChangePassword to fail when it can't look up the account's email")
 	}
@@ -222,8 +227,35 @@ func TestChangePassword_PassesThroughUserNotFoundOnReset(t *testing.T) {
 	changer := &fakePasswordChanger{err: service.ErrUserNotFound}
 	gw, _ := newGatewayWithProfileManagement(t, &fakeProfileReader{email: "mario@unibo.it"}, &fakeProfileUpdater{}, changer, &fakeAuthenticator{})
 
-	err := gw.ChangePassword(context.Background(), "acc-1", "current", "new-s3cret!")
+	err := gw.ChangePassword(context.Background(), mario, "current", "new-s3cret!")
 	if !errors.Is(err, service.ErrUserNotFound) || errors.Is(err, service.ErrKeycloakUnavailable) {
 		t.Fatalf("got %v, want ErrUserNotFound", err)
+	}
+}
+
+func TestChangePassword_SignsOutEveryOtherSession(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resetErr      error
+		wantSignedOut bool
+	}{
+		"password changed": {nil, true},
+		"password refused": {service.ErrWeakPassword, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sessions := &fakeSessions{}
+			gw, _ := newGatewayWithKeycloak(fakeKeycloak{
+				&fakeAuthenticator{}, &fakeRegistrar{}, &fakeProfileReader{}, &fakeProfileUpdater{}, &fakePasswordChanger{err: tc.resetErr}, sessions,
+			})
+
+			if err := gw.ChangePassword(context.Background(), mario, "current", "new"); !errors.Is(err, tc.resetErr) {
+				t.Fatalf("got %v, want %v", err, tc.resetErr)
+			}
+			if sessions.signedOutElsewhere != tc.wantSignedOut {
+				t.Fatalf("signed out elsewhere = %v, want %v", sessions.signedOutElsewhere, tc.wantSignedOut)
+			}
+			if tc.wantSignedOut && (sessions.gotUserID != "acc-1" || sessions.gotSessionID != "sid-1") {
+				t.Fatalf("got (%q, %q), want the caller's own session kept", sessions.gotUserID, sessions.gotSessionID)
+			}
+		})
 	}
 }

@@ -105,7 +105,7 @@ k8s/Istio ambient (prod) held at routing/auth parity — [docs/architecture/over
 `claims-gateway` mints an internal RS256 JWT → edge (Caddy `forward_auth`, Istio in prod)
 verifies once and injects `x-gateway-claims`. Downstream services decode that header and
 trust it; `claims-gateway` is the only signature verifier. Cookie `authentication_token`
-*is* the JWT, TTL 15min, slid by `/gateway/refresh` (needs a still-valid token) — frontend
+*is* the JWT, TTL 15min, slid by `/gateway/refresh` (needs a still-valid token and an open Keycloak session) — frontend
 renews every 10min (`useSessionKeepAlive`, `REFRESH_INTERVAL_MS`) — keep it under `TokenTTL`. `/agent/*` is
 ungated and both edges **strip** client-supplied `x-gateway-claims` on it.
 

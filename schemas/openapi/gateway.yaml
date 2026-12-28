@@ -210,7 +210,9 @@ paths:
     post:
       tags: [Session]
       summary: End the session
-      description: Clears the cookie. The JWT itself stays valid until it expires.
+      description: |
+        Ends the Keycloak session, so the token cannot be renewed any more. The JWT itself stays
+        valid until it expires. The cookie is cleared whatever the answer.
       security: []
       responses:
         '204':
@@ -219,6 +221,7 @@ paths:
             Set-Cookie:
               description: '`authentication_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`'
               schema: { type: string }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /refresh:
     post:
@@ -227,6 +230,8 @@ paths:
       description: |
         Needs a token that is still valid. The browser calls it every 10 minutes, under the
         15-minute lifetime, and after any membership change so the new domain shows up.
+        `401` once the Keycloak session ended: logout, a password change elsewhere, an account
+        that is disabled or gone, or 12 hours after sign-in.
       responses:
         '204':
           description: New cookie set.
@@ -299,6 +304,7 @@ paths:
     post:
       tags: [Profile]
       summary: Change password
+      description: Every other session of the account ends.
       requestBody:
         required: true
         content:
