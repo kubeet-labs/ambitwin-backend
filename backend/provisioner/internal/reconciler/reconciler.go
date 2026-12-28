@@ -54,10 +54,10 @@ func (r *Reconciler) reconcileOne(ctx context.Context, org Organization) error {
 			fmt.Sprintf("provisioner does not yet support tier %q (only pooled)", org.Tier))
 	}
 
-	// a byo-idp vouches for its own people, so they may join without an invite
+	// a byo-idp vouches for its own people, so they need no invite; anyone else does
 	joinPolicy := "invite-only"
 	if org.IdentityMode == "byo-idp" {
-		joinPolicy = "open-via-idp"
+		joinPolicy = "company-login"
 	}
 
 	if err := r.tenancy.CreateDomain(ctx, org.Name, org.DisplayName, joinPolicy); err != nil {

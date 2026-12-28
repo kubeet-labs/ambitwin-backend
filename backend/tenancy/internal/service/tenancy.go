@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"time"
 
 	authcontracts "github.com/NickGhignatti/ambitwin/server/auth-contracts"
@@ -223,12 +224,17 @@ type JoinInput struct {
 	ExternalID string
 }
 
+// Join adds a person the sign-in server vouches for. It trusts the role it is given.
 func (s *Service) Join(ctx context.Context, in JoinInput) error {
+	return s.joinUnder(ctx, in, "open-via-idp", "company-login")
+}
+
+func (s *Service) joinUnder(ctx context.Context, in JoinInput, acceptedPolicies ...string) error {
 	d, err := s.domainNamed(ctx, in.DomainName)
 	if err != nil {
 		return err
 	}
-	if d.JoinPolicy != "open-via-idp" {
+	if !slices.Contains(acceptedPolicies, d.JoinPolicy) {
 		return ErrInviteOnly
 	}
 	return s.store.UpsertMembership(ctx, store.Membership{
@@ -238,7 +244,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput) error {
 }
 
 // SelfJoin is the end-user join: the role is capped at standard_customer, and an
-// empty one means that. Join trusts the role it is given.
+// empty one means that. Nobody joins a company-login domain by themselves.
 func (s *Service) SelfJoin(ctx context.Context, in JoinInput) error {
 	if in.Role == "" {
 		in.Role = selfJoinCeiling
@@ -246,7 +252,7 @@ func (s *Service) SelfJoin(ctx context.Context, in JoinInput) error {
 	if err := checkGrantable(in.Role, selfJoinCeiling); err != nil {
 		return err
 	}
-	return s.Join(ctx, in)
+	return s.joinUnder(ctx, in, "open-via-idp")
 }
 
 type InviteInput struct {

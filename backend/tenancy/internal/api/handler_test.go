@@ -246,6 +246,21 @@ func TestInternalProvision_RespectsInviteOnlyPolicy(t *testing.T) {
 	}
 }
 
+func TestCompanyLoginDomain_LetsInOnlyWhoTheSignInServerVouchesFor(t *testing.T) {
+	r, _ := newTestServer(t)
+	seedDomain(t, r, "unibo", "company-login")
+
+	stranger := do(r, userRequest(t, http.MethodPost, "/domains/unibo/join", outsider, nil, []byte(`{}`)))
+	if stranger.Code != http.StatusForbidden || len(rolesOf(t, r, outsider)) != 0 {
+		t.Fatalf("self-join: got %d, want 403 and no membership", stranger.Code)
+	}
+
+	body := []byte(`{"accountId":"` + member + `","domainName":"unibo","role":"standard_customer"}`)
+	if rec := do(r, signedInternalRequest(t, http.MethodPost, "/internal/provision", body)); rec.Code != http.StatusNoContent {
+		t.Fatalf("provision: got %d, want 204: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestJoinDomain_EndUserSelfService(t *testing.T) {
 	r, _ := newTestServer(t)
 	seedDomain(t, r, "unibo", "open-via-idp")

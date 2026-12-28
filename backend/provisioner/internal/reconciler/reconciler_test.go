@@ -79,7 +79,7 @@ func TestReconcileOnce_ProvisionsPooledOrgAndMarksReady(t *testing.T) {
 
 func TestReconcileOnce_JoinPolicyFollowsIdentityMode(t *testing.T) {
 	for identityMode, wantJoinPolicy := range map[string]string{
-		"byo-idp":  "open-via-idp",
+		"byo-idp":  "company-login",
 		"platform": "invite-only",
 	} {
 		tenancy := &fakeTenancy{}
