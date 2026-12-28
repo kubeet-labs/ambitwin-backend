@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use auth_policy_rust::authorize;
 
 use crate::domain::identity::GatewayClaims;
@@ -46,11 +48,13 @@ pub fn require_edit(claims: &GatewayClaims, building: &Building) -> Result<(), D
     })
 }
 
-/// A new building may only be filed under domains the caller edits, all of them.
-pub fn can_edit_every(claims: &GatewayClaims, domains: &[String]) -> bool {
-    !domains.is_empty()
-        && domains
-            .iter()
+/// A domain joins or leaves a building only by someone who edits in it, and one must remain.
+pub fn can_change_domains(claims: &GatewayClaims, from: &[String], to: &[String]) -> bool {
+    let from: BTreeSet<_> = from.iter().collect();
+    let to: BTreeSet<_> = to.iter().collect();
+    !to.is_empty()
+        && from
+            .symmetric_difference(&to)
             .all(|domain| authorize(&claims.payload, "Edit", domain))
 }
 
@@ -116,17 +120,20 @@ mod tests {
     }
 
     #[test]
-    fn can_edit_every_refuses_one_foreign_domain_and_an_empty_list() {
+    fn can_change_domains_needs_an_editing_role_in_each_that_joins_or_leaves() {
         let staff = claims_with(vec![
             ("eng", "business_staff"),
             ("ops", "standard_customer"),
         ]);
-        assert!(can_edit_every(&staff, &["eng".to_string()]));
-        assert!(!can_edit_every(
-            &staff,
-            &["eng".to_string(), "ops".to_string()]
-        ));
-        assert!(!can_edit_every(&staff, &[]));
+        let [none, eng, ops, both] = [&[][..], &["eng"], &["ops"], &["eng", "ops"]]
+            .map(|domains| domains.iter().map(|d| d.to_string()).collect::<Vec<_>>());
+
+        for (from, to) in [(&none, &eng), (&ops, &both), (&both, &ops), (&both, &both)] {
+            assert!(can_change_domains(&staff, from, to), "{from:?} to {to:?}");
+        }
+        for (from, to) in [(&none, &both), (&eng, &both), (&both, &eng), (&eng, &none)] {
+            assert!(!can_change_domains(&staff, from, to), "{from:?} to {to:?}");
+        }
     }
 
     #[test]

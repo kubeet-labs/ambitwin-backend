@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use twin_schema::StartingThresholds;
 
 use crate::domain::{AcceptedUpload, Building, Placement, PlacementChanges, UploadStatus};
+use crate::service::buildings::BuildingPatch;
 
 #[async_trait]
 pub trait BuildingStore: Send + Sync {
@@ -13,6 +14,12 @@ pub trait BuildingStore: Send + Sync {
     async fn find_by_domain(&self, domain: &str) -> anyhow::Result<Vec<Building>>;
     async fn find_by_name(&self, name: &str) -> anyhow::Result<Vec<Building>>;
     async fn upsert(&self, building: &Building) -> anyhow::Result<()>;
+    /// Writes only what the patch names; None when the building's domains are no longer `old`'s.
+    async fn update(
+        &self,
+        old: &Building,
+        patch: &BuildingPatch,
+    ) -> anyhow::Result<Option<Building>>;
     async fn delete(&self, id: &str) -> anyhow::Result<()>;
     async fn counts_by_domain(&self, domains: &[String]) -> anyhow::Result<HashMap<String, i64>>;
 }

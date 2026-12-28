@@ -11,6 +11,7 @@ use crate::domain::{
     AcceptedUpload, Building, Coordinates, Dimensions, Placement, PlacementChanges, Room,
     UploadStatus,
 };
+use crate::service::buildings::BuildingPatch;
 use crate::service::ports::{
     BuildingStore, DownstreamSync, PlacementStore, RegistrationEvents, UploadQueue,
 };
@@ -70,6 +71,8 @@ pub fn building(id: &str) -> Building {
 pub struct FakeStore {
     pub written: Mutex<Vec<Building>>,
     pub refuse_delete: AtomicBool,
+    /// Stored right after the next read, as if someone else had edited the building then.
+    pub edited_meanwhile: Mutex<Option<Building>>,
 }
 
 impl FakeStore {
@@ -90,7 +93,12 @@ impl FakeStore {
 #[async_trait]
 impl BuildingStore for FakeStore {
     async fn find_by_id(&self, id: &str) -> anyhow::Result<Option<Building>> {
-        Ok(self.get(id))
+        let found = self.get(id);
+        let edited = self.edited_meanwhile.lock().unwrap().take();
+        if let Some(edited) = edited {
+            self.upsert(&edited).await?;
+        }
+        Ok(found)
     }
 
     async fn find_by_domain(&self, domain: &str) -> anyhow::Result<Vec<Building>> {
@@ -120,6 +128,26 @@ impl BuildingStore for FakeStore {
         written.retain(|b| b.id != building.id);
         written.push(building.clone());
         Ok(())
+    }
+
+    async fn update(
+        &self,
+        old: &Building,
+        patch: &BuildingPatch,
+    ) -> anyhow::Result<Option<Building>> {
+        let mut written = self.written.lock().unwrap();
+        let current = written
+            .iter_mut()
+            .find(|b| b.id == old.id && b.domains == old.domains);
+        Ok(current.map(|building| {
+            if let Some(name) = &patch.name {
+                building.name.clone_from(name);
+            }
+            if let Some(domains) = &patch.domains {
+                building.domains.clone_from(domains);
+            }
+            building.clone()
+        }))
     }
 
     async fn delete(&self, id: &str) -> anyhow::Result<()> {

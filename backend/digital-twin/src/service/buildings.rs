@@ -2,15 +2,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::domain::identity::GatewayClaims;
-use crate::domain::{Building, DomainError, normalize_building_name, normalize_room_name};
+use crate::domain::{Building, DomainError, normalize_building_name};
 use crate::service::authz;
 use crate::service::ports::{BuildingStore, DownstreamSync};
 
 const MAX_DOMAIN_NAMES: usize = 500;
 
-#[derive(Debug, Default, Clone, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize, serde::Serialize)]
 pub struct BuildingPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub domains: Option<Vec<String>>,
 }
 
@@ -27,7 +29,7 @@ impl Buildings {
     pub async fn get(&self, id: &str, claims: &GatewayClaims) -> Result<Building, DomainError> {
         let building = find_building(&*self.store, id).await?;
         authz::require_read(claims, &building)?;
-        self.normalize(building).await
+        Ok(building)
     }
 
     pub async fn list_for_domain(
@@ -40,12 +42,7 @@ impl Buildings {
                 "Not a member of this domain".to_string(),
             ));
         }
-        let buildings = self.store.find_by_domain(domain).await?;
-        let mut backfilled = Vec::with_capacity(buildings.len());
-        for building in buildings {
-            backfilled.push(self.normalize(building).await?);
-        }
-        Ok(backfilled)
+        Ok(self.store.find_by_domain(domain).await?)
     }
 
     pub async fn counts_per_domain(
@@ -95,37 +92,34 @@ impl Buildings {
     pub async fn update(
         &self,
         id: &str,
-        patch: BuildingPatch,
+        mut patch: BuildingPatch,
         claims: &GatewayClaims,
     ) -> Result<Building, DomainError> {
-        let mut building = find_building(&*self.store, id).await?;
-        authz::require_edit(claims, &building)?;
-
-        if let Some(name) = patch.name {
-            building.name = name;
-        }
-        if let Some(domains) = patch.domains {
-            if !authz::can_edit_every(claims, &domains) {
+        patch.name = patch
+            .name
+            .map(|name| normalize_building_name(Some(&name), Some(id)));
+        loop {
+            let building = find_building(&*self.store, id).await?;
+            authz::require_edit(claims, &building)?;
+            if let Some(domains) = &patch.domains
+                && !authz::can_change_domains(claims, &building.domains, domains)
+            {
                 return Err(DomainError::Forbidden(
-                    "Requires an editing role in every domain the building is moved to".to_string(),
+                    "Requires an editing role in every domain that joins or leaves the building"
+                        .to_string(),
                 ));
             }
-            building.domains = domains;
+            let Some(updated) = self.store.update(&building, &patch).await? else {
+                continue; // the domains changed since the check: check the new ones
+            };
+            // telemetry keeps only the names, and refuses a caller who has just left the building
+            if patch.name.is_some() {
+                self.downstream
+                    .clone_thresholds(&updated, &claims.raw)
+                    .await?;
+            }
+            return Ok(updated);
         }
-        heal_names(&mut building);
-        self.store.upsert(&building).await?;
-        self.downstream
-            .clone_thresholds(&building, &claims.raw)
-            .await?;
-
-        Ok(building)
-    }
-
-    async fn normalize(&self, mut building: Building) -> Result<Building, DomainError> {
-        if heal_names(&mut building) {
-            self.store.upsert(&building).await?;
-        }
-        Ok(building)
     }
 }
 
@@ -138,25 +132,6 @@ pub(crate) async fn find_building(
         .find_by_id(id)
         .await?
         .ok_or_else(|| DomainError::NotFound(format!("Building with id: \"{id}\" not found")))
-}
-
-/// Replaces blank building and room names with their ids; true when anything changed.
-fn heal_names(building: &mut Building) -> bool {
-    let mut changed = false;
-
-    let normalized = normalize_building_name(Some(&building.name), Some(&building.id));
-    if normalized != building.name {
-        building.name = normalized;
-        changed = true;
-    }
-    for room in &mut building.rooms {
-        let normalized = normalize_room_name(Some(&room.name), &room.id);
-        if normalized != room.name {
-            room.name = normalized;
-            changed = true;
-        }
-    }
-    changed
 }
 
 #[cfg(test)]
@@ -193,27 +168,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn loading_heals_a_blank_name_and_persists_the_fix() {
-        let (buildings, store, _) = buildings();
-        store.seed(Building {
-            id: "b1".to_string(),
-            name: "   ".to_string(),
-            rooms: vec![room("r1")],
-            domains: vec!["eng".to_string()],
-        });
-        let member = claims_with(vec![("eng", "standard_customer")]);
-
-        let loaded = buildings.get("b1", &member).await.unwrap();
-
-        assert_eq!(loaded.name, "b1", "a blank name falls back to the id");
-        assert_eq!(
-            store.get("b1").unwrap().name,
-            "b1",
-            "the healed name must be written back, not just returned"
-        );
-    }
-
-    #[tokio::test]
     async fn getting_a_building_needs_membership_in_one_of_its_domains() {
         let (buildings, store, _) = buildings();
         seeded(&store, vec!["eng"]);
@@ -228,25 +182,6 @@ mod tests {
                 Err(DomainError::Forbidden(_))
             ));
         }
-    }
-
-    #[tokio::test]
-    async fn a_refused_read_does_not_heal_the_building() {
-        let (buildings, store, _) = buildings();
-        store.seed(Building {
-            id: "b1".to_string(),
-            name: "   ".to_string(),
-            rooms: vec![room("r1")],
-            domains: vec!["eng".to_string()],
-        });
-        let outsider = claims_with(vec![("other", "standard_customer")]);
-
-        assert!(buildings.get("b1", &outsider).await.is_err());
-        assert_eq!(
-            store.get("b1").unwrap().name,
-            "   ",
-            "a caller who may not read the building must not make it write"
-        );
     }
 
     #[tokio::test]
@@ -364,42 +299,40 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn moving_a_building_needs_an_editing_role_in_every_new_domain() {
-        let (buildings, store, _) = buildings();
-        seeded(&store, vec!["eng"]);
-        let staff = claims_with(vec![("eng", "business_staff")]);
-        let move_to = |domains: Vec<&str>| BuildingPatch {
-            domains: Some(domains.into_iter().map(str::to_string).collect()),
+    fn move_to(domains: &[&str]) -> BuildingPatch {
+        BuildingPatch {
+            domains: Some(domains.iter().map(|domain| domain.to_string()).collect()),
             ..BuildingPatch::default()
-        };
-
-        for refused in [move_to(vec!["acme"]), move_to(vec![])] {
-            assert!(matches!(
-                buildings.update("b1", refused, &staff).await,
-                Err(DomainError::Forbidden(_))
-            ));
         }
-        assert_eq!(store.get("b1").unwrap().domains, ["eng"]);
     }
 
     #[tokio::test]
-    async fn a_refused_edit_does_not_heal_the_building() {
+    async fn an_owner_cannot_be_removed_by_another_even_one_that_arrives_during_the_edit() {
         let (buildings, store, _) = buildings();
-        store.seed(Building {
-            id: "b1".to_string(),
-            name: "   ".to_string(),
-            rooms: vec![room("r1")],
-            domains: vec!["eng".to_string()],
-        });
-        let customer = claims_with(vec![("eng", "standard_customer")]);
-        let patch = BuildingPatch {
-            name: Some("Renamed".to_string()),
-            ..BuildingPatch::default()
-        };
+        let mut shared = seeded(&store, vec!["eng"]);
+        shared.domains.push("ops".to_string());
+        *store.edited_meanwhile.lock().unwrap() = Some(shared);
+        let staff = claims_with(vec![("eng", "business_staff")]);
 
-        assert!(buildings.update("b1", patch, &customer).await.is_err());
-        assert_eq!(store.get("b1").unwrap().name, "   ");
+        for _ in ["ops arrives after the check", "ops was already there"] {
+            assert!(matches!(
+                buildings.update("b1", move_to(&["eng"]), &staff).await,
+                Err(DomainError::Forbidden(_))
+            ));
+            assert_eq!(store.get("b1").unwrap().domains, ["eng", "ops"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn leaving_a_shared_building_does_not_call_telemetry() {
+        let (buildings, store, sync) = buildings();
+        seeded(&store, vec!["eng", "ops"]);
+        let staff = claims_with(vec![("eng", "business_staff")]);
+
+        let left = buildings.update("b1", move_to(&["ops"]), &staff).await;
+
+        assert_eq!(left.unwrap().domains, ["ops"]);
+        assert!(sync.cloned.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

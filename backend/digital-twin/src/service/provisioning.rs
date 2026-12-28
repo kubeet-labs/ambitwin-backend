@@ -42,7 +42,7 @@ impl Provisioning {
                 "A building needs at least one domain".to_string(),
             ));
         }
-        if !authz::can_edit_every(claims, &building.domains) {
+        if !authz::can_change_domains(claims, &[], &building.domains) {
             return Err(DomainError::Forbidden(
                 "Requires an editing role in every domain the building is registered to"
                     .to_string(),
