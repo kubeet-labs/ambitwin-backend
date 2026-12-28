@@ -77,6 +77,7 @@ def _write_config(tmp_path, devices_per_person=None):
         "useDevicesPerPerson": devices_per_person is not None,
         "devicesPerPerson": devices_per_person,
         "ubus": {"username": "collector", "password": "collector"},
+        "routerHosts": ["b1-ap-a.example", "b2-ap-a.example"],
     }
     path = tmp_path / "collector.json"
     path.write_text(json.dumps(data), encoding="utf-8")

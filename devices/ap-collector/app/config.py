@@ -4,7 +4,9 @@ import dataclasses
 import json
 import os
 from dataclasses import dataclass, replace
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from pathlib import Path
+from urllib.parse import urlsplit
 
 DEFAULT_POLL_INTERVAL = 10
 """One tick per poll."""
@@ -33,6 +35,25 @@ class Site:
     login: RouterLogin
     overrides: dict[str, dict] = dataclasses.field(default_factory=dict)
     endpoint_template: str | None = None
+    router_hosts: frozenset[str] = frozenset()
+    router_networks: tuple[IPv4Network | IPv6Network, ...] = ()
+
+    def lists(self, url: str) -> bool:
+        """Whether `routerHosts` names this address, so the login may be sent to it."""
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname
+        except ValueError:
+            return False
+        if parts.scheme not in ("http", "https") or host is None:
+            return False
+        if host in self.router_hosts:
+            return True
+        try:
+            address = ip_address(host)
+        except ValueError:
+            return False
+        return any(address in network for network in self.router_networks)
 
     def login_for(self, sensor_id: str) -> RouterLogin:
         override = self.overrides.get(sensor_id, {})
@@ -51,10 +72,15 @@ class Site:
         ifaces = tuple(data.get("ifaces", DEFAULT_IFACES))
         if not ifaces or not all(isinstance(i, str) and i for i in ifaces):
             raise ValueError("config: ifaces must be a non-empty list of interface names")
+        hosts = data.get("routerHosts", [])
+        if not isinstance(hosts, list) or not all(isinstance(h, str) and h for h in hosts):
+            raise ValueError("config: routerHosts must be a list of host names, IPs or networks")
         return cls(
             login=RouterLogin(ubus["username"], ubus.get("password", ""), ifaces),
             overrides=dict(data.get("overrides", {})),
             endpoint_template=data.get("endpointTemplate"),
+            router_hosts=frozenset(h.lower() for h in hosts if "/" not in h),
+            router_networks=tuple(ip_network(h) for h in hosts if "/" in h),
         )
 
 

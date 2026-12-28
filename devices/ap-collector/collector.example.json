@@ -6,6 +6,7 @@
   "devicesPerPerson": 1.4,
   "ubus": { "username": "collector", "password": "change-me" },
   "ifaces": ["phy0-ap0", "phy1-ap0"],
+  "routerHosts": ["10.0.4.0/24"],
   "overrides": {
     "e6f70819-2a3b-4c4d-8e5f-60718293a4b5": { "password": "this-router-differs", "ifaces": ["wlan0"] }
   }
