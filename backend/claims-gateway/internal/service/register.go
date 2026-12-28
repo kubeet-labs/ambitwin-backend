@@ -9,6 +9,7 @@ import (
 var (
 	ErrInvalidCredentials  = errors.New("invalid credentials")
 	ErrEmailTaken          = errors.New("email already registered")
+	ErrWeakPassword        = errors.New("password refused by the password policy")
 	ErrUserNotFound        = errors.New("user not found")
 	ErrKeycloakUnavailable = errors.New("keycloak unavailable")
 )
@@ -36,7 +37,7 @@ func (g *Gateway) Login(ctx context.Context, username, password string) (string,
 
 func (g *Gateway) Register(ctx context.Context, email, password, name string) (string, error) {
 	if err := g.keycloak.CreateUser(ctx, email, password, name); err != nil {
-		return "", keycloakError(err, ErrEmailTaken)
+		return "", keycloakError(err, ErrEmailTaken, ErrWeakPassword)
 	}
 	return g.Login(ctx, email, password)
 }

@@ -320,6 +320,7 @@ func TestChangePasswordHandler_DistinguishesEachUpstreamFailure(t *testing.T) {
 	}{
 		{"account gone", &fakeProfileReader{err: service.ErrUserNotFound}, &fakePasswordChanger{}, http.StatusNotFound},
 		{"lookup failed", &fakeProfileReader{err: errors.New("connection refused")}, &fakePasswordChanger{}, http.StatusServiceUnavailable},
+		{"weak password", &fakeProfileReader{email: "mario@unibo.it"}, &fakePasswordChanger{err: service.ErrWeakPassword}, http.StatusUnprocessableEntity},
 		{"reset failed", &fakeProfileReader{email: "mario@unibo.it"}, &fakePasswordChanger{err: errors.New("connection refused")}, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {

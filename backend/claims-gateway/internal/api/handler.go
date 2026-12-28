@@ -225,6 +225,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 	case errors.Is(err, service.ErrEmailTaken):
 		http.Error(w, "email already registered", http.StatusConflict)
+	case errors.Is(err, service.ErrWeakPassword):
+		http.Error(w, "password too weak", http.StatusUnprocessableEntity)
 	case errors.Is(err, service.ErrUserNotFound):
 		http.Error(w, "account not found", http.StatusNotFound)
 	case errors.Is(err, service.ErrTenancyUnavailable), errors.Is(err, service.ErrKeycloakUnavailable):

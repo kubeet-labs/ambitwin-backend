@@ -6,6 +6,8 @@
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
   "verifyEmail": false,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(15) and notUsername(undefined)",
   "loginWithEmailAllowed": true,
   "roles": {
     "realm": [
@@ -71,7 +73,7 @@
       "name": "claims-gateway (service testing only)",
       "enabled": true,
       "publicClient": false,
-      "secret": "dev-only-not-for-production",
+      "secret": "${CV_GATEWAY_CLIENT_SECRET}",
       "protocol": "openid-connect",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": true,

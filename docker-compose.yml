@@ -92,6 +92,7 @@ services:
       JAVA_OPTS_APPEND: -Dkeycloak.migration.replace-placeholders=true
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-not-configured}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-not-configured}
+      CV_GATEWAY_CLIENT_SECRET: ${CV_GATEWAY_CLIENT_SECRET:-dev-only-not-for-production}
       KC_HEALTH_ENABLED: "true"
     ports:
       - "8090:8080"

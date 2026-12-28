@@ -29,5 +29,5 @@ func (g *Gateway) ChangePassword(ctx context.Context, userID, currentPassword, n
 	if _, err := g.keycloak.PasswordGrant(ctx, email, currentPassword); err != nil {
 		return keycloakError(err, ErrInvalidCredentials)
 	}
-	return keycloakError(g.keycloak.ResetPassword(ctx, userID, newPassword), ErrUserNotFound)
+	return keycloakError(g.keycloak.ResetPassword(ctx, userID, newPassword), ErrUserNotFound, ErrWeakPassword)
 }
