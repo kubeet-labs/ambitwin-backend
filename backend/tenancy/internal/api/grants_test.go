@@ -87,8 +87,7 @@ func TestJoinDomain_WithoutARoleJoinsAsStandardCustomer(t *testing.T) {
 func TestInviteMember_RefusesARoleItMayNotGrant(t *testing.T) {
 	for _, tc := range refusedRoles {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _ := newTestServer(t)
-			seedDomain(t, r, "acme", "invite-only")
+			r, _ := acmeWith(t, map[string]string{})
 			body := []byte(`{"accountId":"` + newcomer + `","role":"` + tc.role + `"}`)
 
 			rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite", admin, adminOf("acme"), body))
@@ -104,8 +103,7 @@ func TestInviteMember_RefusesARoleItMayNotGrant(t *testing.T) {
 }
 
 func TestInviteMember_MayGrantItsOwnTier(t *testing.T) {
-	r, _ := newTestServer(t)
-	seedDomain(t, r, "acme", "invite-only")
+	r, _ := acmeWith(t, map[string]string{})
 	body := []byte(`{"accountId":"` + newcomer + `","role":"business_admin"}`)
 
 	rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite", admin, adminOf("acme"), body))
@@ -121,8 +119,7 @@ func TestInviteMember_MayGrantItsOwnTier(t *testing.T) {
 func TestCreateInviteCode_RefusesARoleItMayNotGrant(t *testing.T) {
 	for _, tc := range refusedRoles {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _ := newTestServer(t)
-			seedDomain(t, r, "acme", "invite-only")
+			r, _ := acmeWith(t, map[string]string{})
 
 			rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite-codes", admin, adminOf("acme"), []byte(`{"role":"`+tc.role+`"}`)))
 

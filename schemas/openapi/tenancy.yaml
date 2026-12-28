@@ -211,10 +211,7 @@ paths:
           description: Bad body, `accountId must be a UUID`, or `unknown role`.
           content: { text/plain: { schema: { type: string } } }
         '403':
-          description: Not a manager here, the role is too high, or `member holds a higher role than you`.
-          content: { text/plain: { schema: { type: string } } }
-        '404':
-          description: '`domain not found`'
+          description: Not a manager here or no such domain, the role is too high, or `member holds a higher role than you`.
           content: { text/plain: { schema: { type: string } } }
         '409':
           description: Demoting the domain's last admin — `cannot remove the last admin of the domain`.
@@ -224,7 +221,7 @@ paths:
     delete:
       tags: [Members]
       summary: Leave a domain, or remove a member
-      description: Anyone may remove themselves. Removing someone else needs `business_admin` or higher.
+      description: Anyone may remove themselves. Removing someone else needs `business_admin` or higher. Their unspent invite codes for the domain stop working.
       parameters:
         - $ref: '#/components/parameters/Domain'
         - in: path
@@ -237,7 +234,7 @@ paths:
           description: '`accountId must be a UUID`'
           content: { text/plain: { schema: { type: string } } }
         '403':
-          description: Removing someone else without being a manager, or someone who outranks you.
+          description: Removing someone else without being a manager here, or someone who outranks you.
           content: { text/plain: { schema: { type: string } } }
         '404':
           description: '`domain not found`'
@@ -282,10 +279,7 @@ paths:
           description: Bad body, or `name and displayName are required`.
           content: { text/plain: { schema: { type: string } } }
         '403':
-          description: '`forbidden`'
-          content: { text/plain: { schema: { type: string } } }
-        '404':
-          description: '`domain not found`'
+          description: Not a manager of the parent, or no such domain.
           content: { text/plain: { schema: { type: string } } }
         '409':
           description: '`domain name is already taken`'
@@ -295,7 +289,7 @@ paths:
     post:
       tags: [Invite codes]
       summary: Create an invite code
-      description: Needs `business_admin` or higher. The code lasts 7 days and works once.
+      description: Needs `business_admin` or higher. The code lasts 7 days and works once, and stops working when its creator leaves or is removed.
       parameters:
         - $ref: '#/components/parameters/Domain'
       requestBody:
@@ -323,10 +317,7 @@ paths:
                   expiresAt: { type: string, format: date-time, example: '2026-11-15T10:00:00Z' }
         '400': { $ref: '#/components/responses/Text' }
         '403':
-          description: Not a manager here, or the role is too high.
-          content: { text/plain: { schema: { type: string } } }
-        '404':
-          description: '`domain not found`'
+          description: Not a manager here or no such domain, or the role is too high.
           content: { text/plain: { schema: { type: string } } }
 
   /invite-codes/{code}/redeem:

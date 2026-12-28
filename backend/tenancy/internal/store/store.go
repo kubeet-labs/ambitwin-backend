@@ -56,6 +56,8 @@ type Store interface {
 	// It changes only the role of an existing membership; a spent or expired code is ErrInviteCodeInvalid.
 	RedeemInviteCode(ctx context.Context, code string, member Membership) error
 	UpsertMembership(ctx context.Context, m Membership) error
+	// DeleteMembership also deletes the unspent invite codes that account made for the domain,
+	// so nobody comes back with a code of their own.
 	DeleteMembership(ctx context.Context, accountID, domainID string) error
 	MembershipsFor(ctx context.Context, accountID string) ([]Membership, error)
 	MembersOf(ctx context.Context, domainID string) ([]Membership, error)

@@ -251,12 +251,27 @@ func (h *handler) joinDomain(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// managerRole answers the request itself and returns false when the caller does not manage the domain.
+// It asks the store, not the token: a token keeps its memberships for up to 15 minutes.
+func (h *handler) managerRole(w http.ResponseWriter, r *http.Request, accountID, domain string) (string, bool) {
+	memberships, err := h.svc.MembershipsFor(r.Context(), accountID)
+	if err != nil {
+		writeErr(w, err)
+		return "", false
+	}
+	if !authpolicy.CanManageDomain(memberships, domain) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return "", false
+	}
+	return roleIn(memberships, domain), true
+}
+
 func (h *handler) inviteMember(w http.ResponseWriter, r *http.Request) {
 	claims, _ := authmiddleware.FromContext(r.Context())
 	domain := chi.URLParam(r, "domain")
 
-	if !authpolicy.CanManageDomain(claims.Memberships, domain) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	actorRole, ok := h.managerRole(w, r, claims.Sub, domain)
+	if !ok {
 		return
 	}
 
@@ -272,7 +287,7 @@ func (h *handler) inviteMember(w http.ResponseWriter, r *http.Request) {
 
 	err := h.svc.Invite(r.Context(), service.InviteInput{
 		AccountID: body.AccountID, DomainName: domain, Role: body.Role,
-		ActorRole: roleIn(claims.Memberships, domain),
+		ActorRole: actorRole,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -293,16 +308,15 @@ func (h *handler) leaveDomain(w http.ResponseWriter, r *http.Request) {
 
 	// Anyone may remove themselves (an identity check, not a policy decision);
 	// removing someone else needs domain admin.
-	if target != claims.Sub && !authpolicy.CanManageDomain(claims.Memberships, domain) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-
 	var err error
 	if target == claims.Sub {
 		err = h.svc.Leave(r.Context(), target, domain)
 	} else {
-		err = h.svc.Remove(r.Context(), roleIn(claims.Memberships, domain), target, domain)
+		actorRole, ok := h.managerRole(w, r, claims.Sub, domain)
+		if !ok {
+			return
+		}
+		err = h.svc.Remove(r.Context(), actorRole, target, domain)
 	}
 	if err != nil {
 		writeErr(w, err)
@@ -315,8 +329,7 @@ func (h *handler) createSubdomain(w http.ResponseWriter, r *http.Request) {
 	claims, _ := authmiddleware.FromContext(r.Context())
 	parent := chi.URLParam(r, "domain")
 
-	if !authpolicy.CanManageDomain(claims.Memberships, parent) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	if _, ok := h.managerRole(w, r, claims.Sub, parent); !ok {
 		return
 	}
 
@@ -354,8 +367,7 @@ func (h *handler) createInviteCode(w http.ResponseWriter, r *http.Request) {
 	claims, _ := authmiddleware.FromContext(r.Context())
 	domain := chi.URLParam(r, "domain")
 
-	if !authpolicy.CanManageDomain(claims.Memberships, domain) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	if _, ok := h.managerRole(w, r, claims.Sub, domain); !ok {
 		return
 	}
 

@@ -171,6 +171,11 @@ func (f *Fake) DeleteMembership(_ context.Context, accountID, domainID string) e
 		return err
 	}
 	delete(f.memberships, key(accountID, domainID))
+	for code, ic := range f.inviteCodes {
+		if ic.CreatedBy == accountID && ic.DomainID == domainID && ic.RedeemedBy == "" {
+			delete(f.inviteCodes, code)
+		}
+	}
 	return nil
 }
 

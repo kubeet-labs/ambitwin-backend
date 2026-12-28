@@ -202,8 +202,14 @@ func (p *Postgres) UpsertMembership(ctx context.Context, m Membership) error {
 }
 
 func (p *Postgres) DeleteMembership(ctx context.Context, accountID, domainID string) error {
-	_, err := p.pool.Exec(ctx,
-		`delete from memberships where account_id = $1 and domain_id = $2`, accountID, domainID)
+	_, err := p.pool.Exec(ctx, `
+		with revoked as (
+			delete from invite_codes
+			where created_by = $1 and domain_id = $2 and redeemed_by is null
+		)
+		delete from memberships where account_id = $1 and domain_id = $2`,
+		accountID, domainID,
+	)
 	return err
 }
 
