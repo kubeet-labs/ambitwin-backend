@@ -11,6 +11,7 @@ import (
 
 	"github.com/MicahParks/keyfunc/v3"
 
+	authcontracts "github.com/NickGhignatti/ambitwin/server/auth-contracts"
 	"github.com/NickGhignatti/ambitwin/server/claims-gateway/internal/api"
 	"github.com/NickGhignatti/ambitwin/server/claims-gateway/internal/config"
 	"github.com/NickGhignatti/ambitwin/server/claims-gateway/internal/keycloakadmin"
@@ -48,7 +49,7 @@ func main() {
 	}
 	router := api.Mount(gateway, publicKeySet, verifyKeys, settings.Issuer)
 
-	server := &http.Server{Addr: settings.Addr, Handler: router}
+	server := &http.Server{Addr: settings.Addr, Handler: authcontracts.LimitBody(router)}
 	go func() {
 		log.Printf("claims-gateway listening on %s (keycloak issuer=%s)", settings.Addr, settings.OIDCIssuer)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

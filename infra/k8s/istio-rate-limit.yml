@@ -46,7 +46,7 @@ spec:
                         - name: ":path"
                           string_match:
                             safe_regex:
-                              { regex: "^/gateway/(login|register)/?([?].*)?$" }
+                              { regex: "^/gateway/(login|register|exchange)/?([?].*)?$" }
                   - remote_address: {}
             descriptors:
               - entries:

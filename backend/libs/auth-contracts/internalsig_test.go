@@ -116,8 +116,8 @@ func TestRequireSignature_MissingSignatureIs403BeforeReadingTheBody(t *testing.T
 }
 
 // Read before the signature is checked, so an unsigned caller must not be able to fill memory.
-func TestRequireSignature_BodyOverOneMebibyteIs413(t *testing.T) {
-	oversized := strings.NewReader(strings.Repeat("x", 1<<20+1))
+func TestRequireSignature_BodyOver64KiBIs413(t *testing.T) {
+	oversized := strings.NewReader(strings.Repeat("x", 64<<10+1))
 	req := httptest.NewRequest(http.MethodPost, "/internal/thing", oversized)
 	req.Header.Set(SignatureHeader, "forged")
 

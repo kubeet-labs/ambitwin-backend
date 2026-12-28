@@ -15,6 +15,7 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	authcontracts "github.com/NickGhignatti/ambitwin/server/auth-contracts"
 	"github.com/NickGhignatti/ambitwin/server/tenancy/internal/api"
 	"github.com/NickGhignatti/ambitwin/server/tenancy/internal/config"
 	"github.com/NickGhignatti/ambitwin/server/tenancy/internal/service"
@@ -47,7 +48,7 @@ func main() {
 
 	api.Mount(r, svc, cfg.InternalSecret)
 
-	srv := &http.Server{Addr: cfg.Addr, Handler: r}
+	srv := &http.Server{Addr: cfg.Addr, Handler: authcontracts.LimitBody(r)}
 	go func() {
 		log.Printf("tenancy listening on %s", cfg.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
