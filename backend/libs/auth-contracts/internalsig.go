@@ -17,8 +17,6 @@ const (
 	SignatureHeader          = "X-Signature"
 	SignatureTimestampHeader = "X-Signature-Timestamp"
 
-	// maxSignedBodyBytes caps what RequireSignature reads before it can check the signature.
-	maxSignedBodyBytes = 1 << 20
 	// maxSignatureAge bounds replay of a captured call; both sides keep NTP time.
 	maxSignatureAge = 60 * time.Second
 	// a shorter HMAC key can be brute-forced from one captured call
@@ -59,7 +57,7 @@ func isFresh(timestamp string) bool {
 	return err == nil && time.Since(time.Unix(unixSeconds, 0)).Abs() <= maxSignatureAge
 }
 
-// RequireSignature gates internal routes; it reads at most 1 MiB and puts the body back.
+// RequireSignature gates internal routes; it reads at most 64 KiB and puts the body back.
 func RequireSignature(secret []byte) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +66,7 @@ func RequireSignature(secret []byte) func(http.Handler) http.Handler {
 				return
 			}
 
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSignedBodyBytes))
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
 				http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
