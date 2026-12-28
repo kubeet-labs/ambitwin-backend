@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use digital_twin::adapters::driven::persistence::db::MongoBuildings;
 use digital_twin::domain::{Building, Coordinates, Dimensions, Room};
+use digital_twin::service::buildings::BuildingPatch;
 use digital_twin::service::ports::BuildingStore;
 
 fn dummy_room(id: &str) -> Room {
@@ -76,6 +77,24 @@ async fn upsert_replaces_an_existing_building() {
 
     let found = store.find_by_id(&building.id).await.unwrap().unwrap();
     assert_eq!(found.name, "Renamed");
+}
+
+#[tokio::test]
+async fn update_writes_only_the_patch_and_only_while_the_domains_are_the_ones_read() {
+    let store = test_store().await;
+    let read = dummy_building(vec!["eng"]);
+    store.upsert(&read).await.unwrap();
+    let share: BuildingPatch =
+        serde_json::from_value(serde_json::json!({ "domains": ["eng", "ops"] })).unwrap();
+    let rename: BuildingPatch =
+        serde_json::from_value(serde_json::json!({ "name": "Renamed" })).unwrap();
+
+    let shared = store.update(&read, &share).await.unwrap().unwrap();
+    assert!(store.update(&read, &rename).await.unwrap().is_none());
+    let renamed = store.update(&shared, &rename).await.unwrap().unwrap();
+
+    assert_eq!(renamed.name, "Renamed");
+    assert_eq!(renamed.domains, ["eng", "ops"]);
 }
 
 #[tokio::test]

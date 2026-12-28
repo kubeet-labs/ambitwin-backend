@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::adapters::topics::{
     BUILDING_REGISTRATION_COMPLETED_TOPIC, BUILDING_REGISTRATION_REQUESTED_TOPIC,
 };
-use crate::domain::{Building, normalize_room_name};
+use crate::domain::Building;
 use crate::service::ports::RegistrationEvents;
 use async_trait::async_trait;
 use rdkafka::ClientConfig;
@@ -68,7 +68,7 @@ impl RegistrationEvents for KafkaEventProducer {
                 .iter()
                 .map(|room| RegistrationRoom {
                     id: room.id.clone(),
-                    name: normalize_room_name(Some(&room.name), &room.id),
+                    name: room.name.clone(),
                 })
                 .collect(),
             thresholds: thresholds.clone(),

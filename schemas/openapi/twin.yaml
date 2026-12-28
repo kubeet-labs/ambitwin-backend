@@ -264,7 +264,8 @@ paths:
       tags: [Buildings]
       summary: Rename, or move between domains
       description: |
-        Needs an editing role in one of the building's current domains, and in every new one.
+        Needs an editing role in one of the building's current domains, and in every domain that
+        joins or leaves the list.
         Rooms cannot be changed here. Temperature limits are set on telemetry, not here.
       requestBody:
         required: true

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use serde_json::json;
 use std::time::Duration;
 
-use crate::domain::{Building, normalize_room_name};
+use crate::domain::Building;
 use crate::service::ports::DownstreamSync;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -32,7 +32,7 @@ impl DownstreamSync for OutboundConfig {
             "name": building.name,
             "rooms": building.rooms.iter().map(|r| json!({
                 "id": r.id,
-                "name": normalize_room_name(Some(&r.name), &r.id),
+                "name": r.name,
             })).collect::<Vec<_>>(),
         });
         let url = format!(

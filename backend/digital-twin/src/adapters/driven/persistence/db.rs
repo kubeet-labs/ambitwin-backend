@@ -2,12 +2,13 @@ use async_trait::async_trait;
 use futures::TryStreamExt;
 use mongodb::{
     Client, Collection, IndexModel,
-    bson::{Document, doc},
-    options::{ClientOptions, IndexOptions},
+    bson::{Document, doc, to_document},
+    options::{ClientOptions, IndexOptions, ReturnDocument},
 };
 use std::collections::HashMap;
 
 use crate::domain::Building;
+use crate::service::buildings::BuildingPatch;
 use crate::service::ports::BuildingStore;
 
 pub struct MongoBuildings {
@@ -42,6 +43,21 @@ impl BuildingStore for MongoBuildings {
             .upsert(true)
             .await?;
         Ok(())
+    }
+
+    async fn update(
+        &self,
+        old: &Building,
+        patch: &BuildingPatch,
+    ) -> anyhow::Result<Option<Building>> {
+        Ok(self
+            .col
+            .find_one_and_update(
+                doc! { "id": &old.id, "domains": &old.domains },
+                doc! { "$set": to_document(patch)? },
+            )
+            .return_document(ReturnDocument::After)
+            .await?)
     }
 
     async fn delete(&self, id: &str) -> anyhow::Result<()> {
