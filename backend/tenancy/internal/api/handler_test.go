@@ -123,8 +123,7 @@ func TestCreateOwnDomain_RejectsExistingName(t *testing.T) {
 }
 
 func TestCreateSubdomain_RequiresBusinessAdminOfParent(t *testing.T) {
-	r, _ := newTestServer(t)
-	seedDomain(t, r, "acme", "")
+	r, _ := acmeWith(t, map[string]string{member: "standard_customer"})
 	body := []byte(`{"name":"acme-eng","displayName":"Eng"}`)
 
 	if rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/subdomains", member, customerOf("acme"), body)); rec.Code != http.StatusForbidden {
@@ -136,8 +135,7 @@ func TestCreateSubdomain_RequiresBusinessAdminOfParent(t *testing.T) {
 }
 
 func TestListSubdomains_OnlyAuthenticationRequired(t *testing.T) {
-	r, _ := newTestServer(t)
-	seedDomain(t, r, "acme", "")
+	r, _ := acmeWith(t, map[string]string{})
 	do(r, userRequest(t, http.MethodPost, "/domains/acme/subdomains", admin, adminOf("acme"), []byte(`{"name":"acme-eng","displayName":"Eng"}`)))
 
 	rec := do(r, userRequest(t, http.MethodGet, "/domains/acme/subdomains", outsider, nil, nil))
@@ -152,8 +150,7 @@ func TestListSubdomains_OnlyAuthenticationRequired(t *testing.T) {
 }
 
 func TestInviteCode_CreateAndRedeem_GrantsTheStatedRole(t *testing.T) {
-	r, _ := newTestServer(t)
-	seedDomain(t, r, "acme", "")
+	r, _ := acmeWith(t, map[string]string{})
 	createRec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite-codes", admin, adminOf("acme"), []byte(`{"role":"business_staff"}`)))
 	if createRec.Code != http.StatusCreated {
 		t.Fatalf("create invite code: got %d, want 201: %s", createRec.Code, createRec.Body.String())
@@ -171,11 +168,29 @@ func TestInviteCode_CreateAndRedeem_GrantsTheStatedRole(t *testing.T) {
 }
 
 func TestInviteCode_CreateRequiresBusinessAdmin(t *testing.T) {
-	r, _ := newTestServer(t)
-	seedDomain(t, r, "acme", "")
+	r, _ := acmeWith(t, map[string]string{member: "standard_customer"})
 	rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite-codes", member, customerOf("acme"), []byte(`{"role":"business_staff"}`)))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d, want 403", rec.Code)
+	}
+}
+
+func TestInviteCode_StopsWorkingWhenItsCreatorIsRemoved(t *testing.T) {
+	r, _ := acmeWith(t, map[string]string{member: "business_admin"})
+	createRec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite-codes", member, adminOf("acme"), []byte(`{"role":"business_admin"}`)))
+	var created map[string]string
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if rec := do(r, userRequest(t, http.MethodDelete, "/domains/acme/members/"+member, admin, adminOf("acme"), nil)); rec.Code != http.StatusNoContent {
+		t.Fatalf("remove: got %d, want 204: %s", rec.Code, rec.Body.String())
+	}
+
+	rec := do(r, userRequest(t, http.MethodPost, "/invite-codes/"+created["code"]+"/redeem", member, nil, nil))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("got %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if roles := rolesOf(t, r, member); len(roles) != 0 {
+		t.Fatalf("got %v, want the removed manager still out", roles)
 	}
 }
 
@@ -241,8 +256,7 @@ func TestJoinDomain_EndUserSelfService(t *testing.T) {
 }
 
 func TestInviteMember_RequiresBusinessAdminInThatDomain(t *testing.T) {
-	r, _ := newTestServer(t)
-	seedDomain(t, r, "acme", "invite-only")
+	r, _ := acmeWith(t, map[string]string{outsider: "standard_customer"})
 	body := []byte(`{"accountId":"` + member + `","role":"business_staff"}`)
 
 	if rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite", outsider, customerOf("acme"), body)); rec.Code != http.StatusForbidden {
@@ -256,7 +270,7 @@ func TestInviteMember_RequiresBusinessAdminInThatDomain(t *testing.T) {
 func TestInviteMember_AdminInAnotherDomainCannotInviteHere(t *testing.T) {
 	r, _ := newTestServer(t)
 	seedDomain(t, r, "acme", "invite-only")
-	seedDomain(t, r, "other-co", "invite-only")
+	do(r, userRequest(t, http.MethodPost, "/domains", admin, nil, []byte(`{"name":"other-co","displayName":"Other"}`)))
 
 	body := []byte(`{"accountId":"` + member + `","role":"business_staff"}`)
 	rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite", admin, adminOf("other-co"), body))
@@ -320,6 +334,23 @@ func TestLeaveDomain_CannotRemoveSomeoneElseWithoutBusinessAdmin(t *testing.T) {
 	}
 }
 
+func TestManagerRoutes_IgnoreARoleOnlyTheTokenStillHolds(t *testing.T) {
+	for _, call := range []struct{ name, method, path, body string }{
+		{"invite themself back", http.MethodPost, "/domains/acme/invite", `{"accountId":"` + outsider + `","role":"business_admin"}`},
+		{"remove a member", http.MethodDelete, "/domains/acme/members/" + member, ""},
+		{"create a subdomain", http.MethodPost, "/domains/acme/subdomains", `{"name":"acme-eng","displayName":"Eng"}`},
+		{"create an invite code", http.MethodPost, "/domains/acme/invite-codes", `{"role":"business_admin"}`},
+	} {
+		t.Run(call.name, func(t *testing.T) {
+			r, _ := acmeWith(t, map[string]string{member: "standard_customer"})
+			rec := do(r, userRequest(t, call.method, call.path, outsider, adminOf("acme"), []byte(call.body)))
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("got %d, want 403: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestUserRoutes_RequireAuthentication(t *testing.T) {
 	r, _ := newTestServer(t)
 	for _, route := range []struct{ method, path string }{
@@ -337,7 +368,7 @@ func TestUserRoutes_RequireAuthentication(t *testing.T) {
 // --- bad input is 400, an outage 500: the caller retries one and not the other ---
 
 func TestRoutes_RejectMalformedBody(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _ := acmeWith(t, map[string]string{})
 	malformed := []byte("{not json")
 	for _, req := range []*http.Request{
 		signedInternalRequest(t, http.MethodPost, "/internal/domains", malformed),
@@ -364,6 +395,7 @@ func TestRoutes_StoreFailureIs500(t *testing.T) {
 		{"CreateDomain", userRequest(t, http.MethodPost, "/domains", admin, nil, []byte(`{"name":"unibo","displayName":"UniBO"}`))},
 		{"PublicDomains", userRequest(t, http.MethodGet, "/domains", admin, nil, nil)},
 		{"MembershipsFor", userRequest(t, http.MethodGet, "/me/memberships", admin, nil, nil)},
+		{"MembershipsFor", userRequest(t, http.MethodPost, "/domains/acme/invite", admin, adminOf("acme"), nil)},
 	} {
 		r, fake := newTestServer(t)
 		fake.FailOn = map[string]error{outage.failingMethod: errors.New("connection refused")}
@@ -398,7 +430,7 @@ func TestStoreFailureIsLogged(t *testing.T) {
 }
 
 func TestInviteMember_RejectsMalformedAccountID(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _ := acmeWith(t, map[string]string{})
 	body := []byte(`{"accountId":"not-a-uuid","role":"standard_customer"}`)
 	rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/invite", admin, adminOf("acme"), body))
 	if rec.Code != http.StatusBadRequest {
@@ -407,7 +439,7 @@ func TestInviteMember_RejectsMalformedAccountID(t *testing.T) {
 }
 
 func TestCreateSubdomain_RequiresNameAndDisplayName(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _ := acmeWith(t, map[string]string{})
 	rec := do(r, userRequest(t, http.MethodPost, "/domains/acme/subdomains", admin, adminOf("acme"), []byte(`{"name":"eng"}`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("got %d, want 400: %s", rec.Code, rec.Body.String())
@@ -476,9 +508,8 @@ func TestInternalMemberships_RejectsEmptyAccountID(t *testing.T) {
 	}
 }
 
-// The three admin-gated writes each surface a service error through writeErr;
-// an unknown domain must reach the caller as 404, not as a 500.
-func TestAdminWrites_UnknownDomainIs404(t *testing.T) {
+// nobody manages a domain that does not exist, whatever the token says
+func TestAdminWrites_UnknownDomainIs403(t *testing.T) {
 	cases := []struct {
 		name, method, path string
 		body               []byte
@@ -491,8 +522,8 @@ func TestAdminWrites_UnknownDomainIs404(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, _ := newTestServer(t)
 			rec := do(r, userRequest(t, tc.method, tc.path, admin, adminOf("no-such-domain"), tc.body))
-			if rec.Code != http.StatusNotFound {
-				t.Fatalf("got %d, want 404: %s", rec.Code, rec.Body.String())
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("got %d, want 403: %s", rec.Code, rec.Body.String())
 			}
 		})
 	}

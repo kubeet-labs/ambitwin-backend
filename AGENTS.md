@@ -164,7 +164,7 @@ Request limit (300/60 s per client IP on `/twin`, `/chat`, `/notification`) live
 Full text: [docs/architecture/overview.qd](https://github.com/kubeet-labs/ambitwin-docs/blob/master/docs/architecture/overview.qd) (structure) and [docs/toolchain/toolchain-overview.qd](https://github.com/kubeet-labs/ambitwin-docs/blob/master/docs/toolchain/toolchain-overview.qd) (way of working). A change violating one is rejected regardless of CI.
 
 - **Database-per-service.** Never connect to another service's DB. Use the token, the owning service's API, or a broker event.
-- **Stateless services.** All caller authority travels in the token/header.
+- **Stateless services.** All caller authority travels in the token/header. One exception: `tenancy` reads a manager's role from its own database before it changes members, subdomains or invite codes ([ADR 0007](https://github.com/kubeet-labs/ambitwin-docs/blob/master/docs/architecture/decisions/0007-tenancy-reads-manager-roles-from-its-database.qd)).
 - **One bounded context per service** ([docs/domain-model/domain-overview.qd](https://github.com/kubeet-labs/ambitwin-docs/blob/master/docs/domain-model/domain-overview.qd)).
 - **Test what you change.** `#[cfg(test)]` + `tests/` (Rust), `*_test.go` (Go), `tests/` (Python). `just test all` green before a PR.- **Tools only through mise/just.**
 - **Docs change with the code**: a docs-repo PR opened alongside, not after.

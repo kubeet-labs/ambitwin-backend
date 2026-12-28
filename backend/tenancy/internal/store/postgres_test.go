@@ -355,6 +355,40 @@ func TestPostgres_DeleteMembership_RemovesOnlyThatPair(t *testing.T) {
 	}
 }
 
+func TestPostgres_DeleteMembership_RevokesOnlyThatMembersCodesInThatDomain(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	acme, _ := st.CreateDomain(ctx, store.Domain{Name: "acme", DisplayName: "Acme", JoinPolicy: "invite-only"})
+	unibo, _ := st.CreateDomain(ctx, store.Domain{Name: "unibo", DisplayName: "UniBO", JoinPolicy: "invite-only"})
+	removed, colleague := uuidFor(1), uuidFor(2)
+	_ = st.UpsertMembership(ctx, store.Membership{AccountID: removed, DomainID: acme.ID, Role: "business_admin", JoinedVia: "invite"})
+	codes := []struct {
+		code, domainID, createdBy string
+		want                      error
+	}{
+		{"removed-acme", acme.ID, removed, store.ErrInviteCodeInvalid},
+		{"colleague-acme", acme.ID, colleague, nil},
+		{"removed-unibo", unibo.ID, removed, nil},
+	}
+	for _, c := range codes {
+		if _, err := st.CreateInviteCode(ctx, store.InviteCode{
+			DomainID: c.domainID, Code: c.code, Role: "business_admin", CreatedBy: c.createdBy, ExpiresAt: time.Now().Add(time.Hour),
+		}); err != nil {
+			t.Fatalf("create %s: %v", c.code, err)
+		}
+	}
+
+	if err := st.DeleteMembership(ctx, removed, acme.ID); err != nil {
+		t.Fatalf("delete membership: %v", err)
+	}
+
+	for _, c := range codes {
+		if _, err := st.InviteCode(ctx, c.code); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.code, err, c.want)
+		}
+	}
+}
+
 // Deleting a membership that isn't there is a no-op, not an error — leave is
 // driven by user action and can arrive twice.
 func TestPostgres_DeleteMembership_UnknownPairIsNotAnError(t *testing.T) {
