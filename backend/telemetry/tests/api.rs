@@ -11,7 +11,7 @@ use telemetry_schema::MetricsDiscoveryResponse;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-const BASE_MS: i64 = 1_700_000_000_000;
+const BASE_MS: i64 = 1_761_300_000_000;
 
 fn staff() -> String {
     claims_with(vec![("eng", "business_staff")])
@@ -306,6 +306,24 @@ async fn a_reading_is_ingested_then_read_back() {
     assert_eq!(body["data"]["value"], 21.5);
     assert_eq!(body["data"]["roomId"], "r1");
     assert_eq!(body["data"]["timestamp"], BASE_MS);
+}
+
+#[tokio::test]
+async fn a_reading_from_the_future_does_not_hide_the_real_one() {
+    let app = test_app(fresh_db("future_reading").await, vec!["eng"]).await;
+    let next_year = BASE_MS + 365 * 24 * 60 * 60 * 1000;
+
+    let (status, _) = app.ingest(temperature("r1", next_year, 99.0)).await;
+    app.ingest(temperature("r1", BASE_MS, 21.5)).await;
+
+    let (_, body) = app
+        .get(
+            "/temperature/latest?building=b1&roomId=r1",
+            Some(&customer()),
+        )
+        .await;
+    assert_eq!(body["data"]["value"], 21.5);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -1099,8 +1117,9 @@ async fn the_catalog_deserialises_into_the_shape_dashboard_parses() {
 // and a rejected batch only stops readings arriving, with nothing failing
 const INGEST_FIXTURE: &str = include_str!("../../../schemas/fixtures/ingest-batch.json");
 
+/// Its readings are moved to the test clock: a date months away is refused.
 fn ingest_fixture() -> serde_json::Value {
-    serde_json::from_str(INGEST_FIXTURE).unwrap()
+    serde_json::from_str(&INGEST_FIXTURE.replace("1757251200000", &BASE_MS.to_string())).unwrap()
 }
 
 #[tokio::test]
