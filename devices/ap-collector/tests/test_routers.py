@@ -1,3 +1,4 @@
+import http.client
 import json
 import urllib.error
 from dataclasses import replace
@@ -132,9 +133,12 @@ def test_fetch_signs_a_timestamped_get_and_parses_the_answer(monkeypatch):
     assert request.get_header("X-signature") == sign_request(b"k" * 32, "b 1", "1000")
 
 
-def test_fetch_reports_an_unreachable_or_refusing_telemetry_as_a_sync_error(monkeypatch):
+@pytest.mark.parametrize(
+    "error", [urllib.error.URLError("refused"), http.client.RemoteDisconnected("closed")]
+)
+def test_fetch_reports_an_unreachable_or_refusing_telemetry_as_a_sync_error(monkeypatch, error):
     def refuse(request, timeout=None):
-        raise urllib.error.URLError("refused")
+        raise error
 
     monkeypatch.setattr("urllib.request.urlopen", refuse)
     with pytest.raises(SyncError):

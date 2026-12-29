@@ -1,6 +1,7 @@
 services:
   ap-collector:
     cpus: "1"
+    restart: unless-stopped
     build:
       context: .
     environment:
