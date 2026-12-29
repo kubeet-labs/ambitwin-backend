@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/NickGhignatti/ambitwin/server/tenancy/internal/service"
 	"github.com/NickGhignatti/ambitwin/server/tenancy/internal/store"
 )
 
@@ -521,5 +522,40 @@ func TestPostgres_ListQueries_ReturnTheDriverErrorWhenThePoolIsClosed(t *testing
 				t.Fatal("got nil error against a closed pool, want the driver's failure")
 			}
 		})
+	}
+}
+
+func TestPostgres_OneManagerStaysWhenTwoGoAtTheSameMoment(t *testing.T) {
+	st := newTestStore(t)
+	svc := service.New(st)
+	ctx := context.Background()
+	ids := []string{uuidFor(1), uuidFor(2)}
+
+	// many rounds: a single race may finish in order by luck
+	for round := range 40 {
+		domain := fmt.Sprintf("acme-%d", round)
+		d, _ := st.CreateDomain(ctx, store.Domain{Name: domain, DisplayName: domain, JoinPolicy: "invite-only"})
+		for _, id := range ids {
+			_ = st.UpsertMembership(ctx, store.Membership{AccountID: id, DomainID: d.ID, Role: "business_admin", JoinedVia: "invite"})
+		}
+
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for i := range ids {
+			wg.Go(func() {
+				if round%2 == 0 {
+					errs[i] = svc.Leave(ctx, ids[i], domain)
+					return
+				}
+				errs[i] = svc.Invite(ctx, service.InviteInput{
+					AccountID: ids[1-i], DomainName: domain, Role: "standard_customer", ActorRole: "business_admin",
+				})
+			})
+		}
+		wg.Wait()
+
+		if refused := errors.Join(errs...); !errors.Is(refused, service.ErrLastAdminCannotLeave) {
+			t.Fatalf("round %d: got %v, want one of the two refused", round, refused)
+		}
 	}
 }

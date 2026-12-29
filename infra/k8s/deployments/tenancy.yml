@@ -1,4 +1,5 @@
 # ── Deployment ────────────────────────────────────────────────────────────────
+# Keep 1 replica: the "last manager stays" check holds an in-memory lock (internal/service/tenancy.go).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

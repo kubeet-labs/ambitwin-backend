@@ -132,6 +132,21 @@ func TestSelfJoin_WithoutARoleJoinsAsStandardCustomer(t *testing.T) {
 	}
 }
 
+func TestSelfJoin_LeavesAnExistingMemberUnchanged(t *testing.T) {
+	svc, _ := newSvc()
+	ctx := context.Background()
+	if _, err := svc.CreateOwnDomain(ctx, service.CreateOwnDomainInput{AccountID: "ada", Name: "unibo", DisplayName: "UniBO", IsPublic: true}); err != nil {
+		t.Fatalf("domain: %v", err)
+	}
+
+	if err := svc.SelfJoin(ctx, service.JoinInput{AccountID: "ada", DomainName: "unibo"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := roleOf(t, svc, "ada"); got != "business_admin" {
+		t.Fatalf("got role %q, want business_admin untouched", got)
+	}
+}
+
 func TestSelfJoin_StillHonoursTheJoinPolicy(t *testing.T) {
 	svc, _ := newSvc()
 	ctx := context.Background()

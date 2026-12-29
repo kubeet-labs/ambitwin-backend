@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	authcontracts "github.com/NickGhignatti/ambitwin/server/auth-contracts"
@@ -33,6 +34,9 @@ const (
 
 type Service struct {
 	store store.Store
+	// held from counting the managers to the write, or two leaving together each count the other
+	// shortcut: works for one replica, lock the domain row in PostgreSQL before adding a second
+	managers sync.Mutex
 }
 
 func New(s store.Store) *Service {
@@ -252,6 +256,11 @@ func (s *Service) SelfJoin(ctx context.Context, in JoinInput) error {
 	if err := checkGrantable(in.Role, selfJoinCeiling); err != nil {
 		return err
 	}
+	_, members, err := s.domainMembers(ctx, in.DomainName)
+	// a member who joins again keeps their role
+	if err != nil || roleOf(members, in.AccountID) != "" {
+		return err
+	}
 	return s.joinUnder(ctx, in, "open-via-idp")
 }
 
@@ -266,6 +275,8 @@ func (s *Service) Invite(ctx context.Context, in InviteInput) error {
 	if err := checkGrantable(in.Role, inviteCeiling); err != nil {
 		return err
 	}
+	s.managers.Lock()
+	defer s.managers.Unlock()
 	d, members, err := s.domainMembers(ctx, in.DomainName)
 	if err != nil {
 		return err
@@ -283,6 +294,8 @@ func (s *Service) Invite(ctx context.Context, in InviteInput) error {
 }
 
 func (s *Service) Leave(ctx context.Context, accountID, domainName string) error {
+	s.managers.Lock()
+	defer s.managers.Unlock()
 	domain, members, err := s.domainMembers(ctx, domainName)
 	if err != nil {
 		return err
@@ -292,6 +305,8 @@ func (s *Service) Leave(ctx context.Context, accountID, domainName string) error
 
 // Remove takes another member out; nobody may remove a member who outranks them.
 func (s *Service) Remove(ctx context.Context, actorRole, accountID, domainName string) error {
+	s.managers.Lock()
+	defer s.managers.Unlock()
 	domain, members, err := s.domainMembers(ctx, domainName)
 	if err != nil {
 		return err
