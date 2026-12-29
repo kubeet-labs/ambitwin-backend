@@ -100,6 +100,7 @@ Values you may want to set:
 |---|---|---|
 | `BACKEND_PORT` | `80` | Host port of the app |
 | `DEV_URL` | `http://localhost` | Public address, without the port |
+| `PUBLISH_IP` | `127.0.0.1` | Who reaches the stack's ports. `0.0.0.0`: the whole network, databases included. Run `just stack down` before changing it |
 | `OPENROUTER_API_KEY` | empty | Key for the assistant. Empty: the rest works, the assistant's answers fail |
 | `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | Any OpenAI-compatible endpoint. The key must belong to it |
 | `ANSWER_MODEL`, `EMBEDDING_MODEL` | `openai/gpt-4o-mini`, `openai/text-embedding-3-small` | Models of the assistant |

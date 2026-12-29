@@ -155,6 +155,12 @@ services:
     depends_on:
       - prometheus
 
+networks:
+  default:
+    driver_opts:
+      # Every published port of the stack: only this machine, unless PUBLISH_IP says otherwise
+      com.docker.network.bridge.host_binding_ipv4: ${PUBLISH_IP:-127.0.0.1}
+
 volumes:
   caddy_data:
   caddy_config:
