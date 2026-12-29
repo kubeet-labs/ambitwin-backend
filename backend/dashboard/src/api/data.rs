@@ -46,7 +46,8 @@ pub async fn get_preferences(
     }))
 }
 
-/// `POST /preferences/{building_id}`: replaces the columns, answers before MongoDB saves. Needs `Edit`.
+/// `POST /preferences/{building_id}`: replaces the columns, `503` when MongoDB does not take them.
+/// Needs `Edit`.
 pub async fn update_preferences(
     claims: GatewayClaims,
     State(state): State<AppState>,
@@ -54,25 +55,18 @@ pub async fn update_preferences(
     Json(payload): Json<UpdatePreferencesRequest>,
 ) -> Result<Json<UpdatePreferencesResponse>, StatusCode> {
     require_edit(&state.twin, &claims, &building_id).await?;
-    let column_count = payload.allowed_columns.len();
-
-    state
-        .building_columns
-        .insert(building_id.clone(), payload.allowed_columns.clone());
-
     let response = UpdatePreferencesResponse {
         status: "success".to_string(),
         building_id: building_id.clone(),
-        active_columns: column_count,
+        active_columns: payload.allowed_columns.len(),
     };
-    let collection = state.preferences_collection.clone();
-    tokio::spawn(async move {
-        if let Err(error) =
-            db::upsert_columns(&collection, &building_id, &payload.allowed_columns).await
-        {
-            log::error!("Failed to persist preference for {building_id}: {error}");
-        }
-    });
+    db::finish(async move {
+        let columns = payload.allowed_columns;
+        db::upsert_columns(&state.preferences_collection, &building_id, &columns).await?;
+        state.building_columns.insert(building_id, columns);
+        Ok(())
+    })
+    .await?;
     Ok(Json(response))
 }
 
@@ -196,17 +190,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_save_answers_200_and_replaces_the_columns() {
+    async fn a_save_mongodb_does_not_take_answers_503_and_keeps_the_old_columns() {
         let (state, _twin) = make_state().await;
-        assert_eq!(save(claims(), &state, &["old"]).await, StatusCode::OK);
-        assert_eq!(save(claims(), &state, &["new"]).await, StatusCode::OK);
-        assert_eq!(*state.building_columns.get("bldg-1").unwrap(), vec!["new"]);
-    }
-
-    #[tokio::test]
-    async fn update_stores_empty_column_list() {
-        let (state, _twin) = make_state().await;
-        assert_eq!(save(claims(), &state, &[]).await, StatusCode::OK);
-        assert!(state.building_columns.get("bldg-1").unwrap().is_empty());
+        state
+            .building_columns
+            .insert("bldg-1".to_string(), vec!["old".to_string()]);
+        assert_eq!(
+            save(claims(), &state, &["new"]).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(*state.building_columns.get("bldg-1").unwrap(), vec!["old"]);
     }
 }

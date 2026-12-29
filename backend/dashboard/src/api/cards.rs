@@ -37,7 +37,7 @@ pub async fn get_cards(
 
 /// `PUT /preferences/{building_id}/cards`: replaces the building's cards for every viewer.
 /// Needs `Edit` on the building. `400` on a list that is too long, has an empty or overlong id,
-/// or names a card twice.
+/// or names a card twice, `503` when MongoDB does not take it.
 pub async fn put_cards(
     claims: GatewayClaims,
     State(state): State<AppState>,
@@ -50,16 +50,13 @@ pub async fn put_cards(
     if let Some(problem) = find_problem(&body.cards) {
         return Err((StatusCode::BAD_REQUEST, problem));
     }
-    state
-        .building_cards
-        .insert(building_id.clone(), body.cards.clone());
-
-    let collection = state.preferences_collection.clone();
-    tokio::spawn(async move {
-        if let Err(error) = db::upsert_cards(&collection, &building_id, &body.cards).await {
-            log::error!("Failed to persist cards for {building_id}: {error}");
-        }
-    });
+    db::finish(async move {
+        db::upsert_cards(&state.preferences_collection, &building_id, &body.cards).await?;
+        state.building_cards.insert(building_id, body.cards);
+        Ok(())
+    })
+    .await
+    .map_err(|status| (status, String::new()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -120,16 +117,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn saved_cards_keep_their_order() {
+    async fn cards_mongodb_does_not_take_answer_503_and_are_not_shown() {
         let (state, _twin) = make_state().await;
         assert_eq!(
-            put(&state, &["alerts", "temperature", "rooms"]).await,
-            StatusCode::NO_CONTENT
+            put(&state, &["rooms"]).await,
+            StatusCode::SERVICE_UNAVAILABLE
         );
-        assert_eq!(
-            *state.building_cards.get("b1").unwrap(),
-            vec!["alerts", "temperature", "rooms"]
-        );
+        assert!(state.building_cards.get("b1").is_none());
     }
 
     #[tokio::test]

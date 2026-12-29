@@ -7,8 +7,8 @@ info:
 
     - A building's columns also decide what its live feed carries: the tunnel republishes a
       telemetry tick only to buildings with preferences.
-    - Writes land in memory and return `200` at once; saving to the database happens after, and
-      a failure there is only logged. So `200` does not promise the change survives a restart.
+    - A save answers once the database has it. `503` means not confirmed: the old value is still
+      served, though the write can land late if the database comes back. Saving again is safe.
     - Every route needs a session. Reading a building's columns or cards needs Cedar `Read` on the
       building (any role in one of its domains); saving them needs `Edit` (`business_staff` or higher).
       Dashboard asks digital-twin which domains the building belongs to.
@@ -189,7 +189,7 @@ paths:
               $ref: "#/components/schemas/UpdatePreferencesRequest"
       responses:
         "200":
-          description: Replaced in memory; saved to the database in the background.
+          description: Replaced and saved to the database.
           content:
             application/json:
               schema:
@@ -197,7 +197,7 @@ paths:
         "403":
           description: The caller may not edit this building, or the building is unknown. Empty body.
         "503":
-          description: digital-twin could not say who owns the building. Nothing stored. Empty body.
+          description: digital-twin could not say who owns the building, or the database did not confirm the save within 2 s. Empty body.
 
   /preferences/{building_id}/cards:
     parameters:
@@ -233,7 +233,7 @@ paths:
               $ref: "#/components/schemas/Cards"
       responses:
         "204":
-          description: Replaced in memory; saved to the database in the background.
+          description: Replaced and saved to the database.
         "400":
           description: Too many cards, an empty or overlong id, or a card named twice. Nothing is stored.
           content:
@@ -242,7 +242,7 @@ paths:
         "403":
           description: The caller may not edit this building, or the building is unknown. Nothing stored. Empty body.
         "503":
-          description: digital-twin could not say who owns the building. Nothing stored. Empty body.
+          description: digital-twin could not say who owns the building, or the database did not confirm the save within 2 s. Empty body.
 
   /preferences/init/{building_id}:
     post:
@@ -260,7 +260,7 @@ paths:
         "403":
           description: The caller may not edit this building, or the building is unknown. Nothing stored.
         "503":
-          description: digital-twin could not say who owns the building. Nothing stored.
+          description: digital-twin could not say who owns the building, or the database did not confirm the save within 2 s.
 
   /health:
     get:

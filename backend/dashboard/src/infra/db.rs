@@ -1,11 +1,16 @@
+use axum::http::StatusCode;
 use futures::TryStreamExt;
 use mongodb::{
     Client, Collection, IndexModel,
     bson::doc,
     options::{ClientOptions, IndexOptions},
 };
+use std::time::Duration;
 
 use crate::models::PreferenceDocument;
+
+// the driver waits 30 s for a lost MongoDB; digital-twin's call to init gives up after 5
+const SAVE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub async fn connect(uri: &str) -> anyhow::Result<Collection<PreferenceDocument>> {
     let options = ClientOptions::parse(uri).await?;
@@ -30,6 +35,18 @@ pub async fn load_all(
 ) -> anyhow::Result<Vec<PreferenceDocument>> {
     let cursor = collection.find(doc! {}).await?;
     Ok(cursor.try_collect().await?)
+}
+
+/// Waits for `write` to end: `503` when it fails or takes over 2 s.
+// spawned: the driver must not be dropped halfway, by the timeout or by a caller who leaves
+pub async fn finish(
+    write: impl Future<Output = anyhow::Result<()>> + Send + 'static,
+) -> Result<(), StatusCode> {
+    let outcome = async { tokio::time::timeout(SAVE_TIMEOUT, tokio::spawn(write)).await?? };
+    outcome.await.map_err(|error| {
+        log::error!("preferences not saved: {error:#}");
+        StatusCode::SERVICE_UNAVAILABLE
+    })
 }
 
 /// Upserts a single building's columns, leaving its cards as they are.

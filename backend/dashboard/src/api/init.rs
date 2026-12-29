@@ -18,21 +18,19 @@ pub async fn init_building_preferences(
     State(state): State<AppState>,
 ) -> Result<StatusCode, StatusCode> {
     require_edit(&state.twin, &claims, &building_id).await?;
-    let dashmap::Entry::Vacant(slot) = state.building_columns.entry(building_id.clone()) else {
+    if state.building_columns.contains_key(&building_id) {
         return Ok(StatusCode::OK);
-    };
+    }
     let defaults: Vec<String> = DEFAULT_COLUMNS
         .iter()
         .map(|column| column.to_string())
         .collect();
-    slot.insert(defaults.clone());
-
-    let collection = state.preferences_collection.clone();
-    tokio::spawn(async move {
-        if let Err(error) = db::upsert_columns(&collection, &building_id, &defaults).await {
-            log::error!("Failed to persist init preference for {building_id}: {error}");
-        }
-    });
+    db::finish(async move {
+        db::upsert_columns(&state.preferences_collection, &building_id, &defaults).await?;
+        state.building_columns.insert(building_id, defaults);
+        Ok(())
+    })
+    .await?;
     Ok(StatusCode::OK)
 }
 
@@ -54,12 +52,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_building_receives_default_columns() {
+    async fn starting_columns_mongodb_does_not_take_answer_503_and_are_not_kept() {
         let (state, _twin) = make_state().await;
-        assert_eq!(init(claims(), "bldg-1", &state).await, StatusCode::OK);
-
-        let columns = state.building_columns.get("bldg-1").unwrap();
-        assert_eq!(*columns, vec!["room_name", "room_max_occupancy"]);
+        assert_eq!(
+            init(claims(), "bldg-1", &state).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert!(state.building_columns.is_empty());
     }
 
     #[tokio::test]

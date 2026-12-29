@@ -27,12 +27,11 @@ keep it a compile error.
 env var whose key ends in `_METRICS_URL`. Adding a source is a compose/k8s change, not a code
 change. Duplicates across services are collapsed by `push_unique_metric`.
 
-**Preferences are DashMap-first, Mongo-second.** `AppState.building_columns` is seeded
-once at startup by `load_all`; a write updates the DashMap and returns 200, then upserts to
-Mongo in a spawned task whose failure is only logged (`api/data.rs`). So the response does
-not mean it was persisted, and a restart replays whatever Mongo actually holds. Deliberate,
-and the reason the unit tests need no Mongo — but it is where a lost preference would come
-from.
+**Preferences are Mongo-first, DashMap-second.** `AppState.building_columns` is seeded once at
+startup by `load_all`. A save goes through `db::finish`: upsert to Mongo, then the DashMap, then
+the answer, so a success survives a restart. `503` when Mongo fails or takes over 2 s. The write is
+a spawned task because the driver must not be cancelled halfway; it updates the DashMap itself, so a
+write that lands after the `503` leaves both in step.
 
 **Columns and cards share one document, saved apart.** Each save is a `$set` of its own field
 (`infra/db.rs`), never a replace: a replace would wipe the other list. Cards live in their own
@@ -64,8 +63,8 @@ just test dashboard-integration   # tests/*.rs against throwaway Mongo + Redis
 
 `test` is pinned to `cargo test --lib` in `moon.yml` like every sibling — the inherited
 `cargo test` would also run `tests/`, which needs infra, and `just test all` must go green
-with nothing running. Unit tests build an `AppState` against a `Collection` handle without
-connecting (the driver connects lazily, the write path is fire-and-forget).
+with nothing running. Unit tests build an `AppState` on a `Collection` handle that points at
+a closed port, so every write fails: refusals are tested there, successes in `tests/saving.rs`.
 
 `tests/db.rs` covers the Mongo adapter, `tests/tunnel.rs` the fan-out against a real Redis.
 CI runs them via `scripts/rust-integration-tests.sh`, with Mongo and Redis started from
