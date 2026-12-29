@@ -45,8 +45,9 @@ pub trait NotificationBus: Send + Sync {
 
 #[async_trait]
 pub trait Cooldown: Send + Sync {
-    async fn is_active(&self, key: &str) -> anyhow::Result<bool>;
-    async fn start(&self, key: &str, seconds: u64) -> anyhow::Result<()>;
+    /// Starts the cooldown; false when it was already running.
+    async fn take(&self, key: &str, seconds: u64) -> anyhow::Result<bool>;
+    async fn release(&self, key: &str) -> anyhow::Result<()>;
 }
 
 #[async_trait]

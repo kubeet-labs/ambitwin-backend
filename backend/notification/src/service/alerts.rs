@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -83,82 +82,67 @@ impl Alerts {
         }
 
         let key = breach_cooldown_key(&alert);
-        match self.cooldown.is_active(&key).await {
-            Ok(true) => return BreachOutcome::Suppressed,
-            Ok(false) => {}
+        // taken before sending, so of two equal alerts handled together only one goes out
+        match self.cooldown.take(&key, COOLDOWN_SECONDS).await {
+            Ok(true) => {}
+            Ok(false) => return BreachOutcome::Suppressed,
             Err(e) => {
-                log::error!("[Event] Failed to read the alert cooldown: {e:?}");
+                log::error!("[Event] Failed to take the alert cooldown: {e:?}");
                 return BreachOutcome::Failed;
             }
         }
 
-        let message = breach_message(&alert);
-        let building = alert.building_id.as_str();
-        let domains = match self.domain_directory.domains_for_building(building).await {
-            Ok(domains) => unique_non_empty(&domains),
+        match self.deliver(&alert).await {
+            Ok(outcome) => outcome,
             Err(e) => {
-                log::error!("[Event] Failed to resolve domains for building {building}: {e:?}");
-                return BreachOutcome::Failed;
+                log::error!("[Event] Failed to deliver the alert {key}: {e:?}");
+                if let Err(e) = self.cooldown.release(&key).await {
+                    log::error!("[Event] Failed to release the alert cooldown: {e:?}");
+                }
+                BreachOutcome::Failed
             }
-        };
+        }
+    }
+
+    /// Publishes one bell message per domain and pushes it to the members subscribed to the metric.
+    async fn deliver(&self, alert: &AlertEvent) -> anyhow::Result<BreachOutcome> {
+        let message = breach_message(alert);
+        let building = alert.building_id.as_str();
+        let domains = self.domain_directory.domains_for_building(building).await?;
 
         // all looked up before anything is sent, so a retry never repeats half an alert
         let mut audiences = Vec::with_capacity(domains.len());
-        for domain_name in domains {
-            match self.member_directory.members_of(&domain_name).await {
-                Ok(members) => audiences.push((domain_name, members)),
-                Err(e) => {
-                    log::error!("[Event] Failed to list the members of {domain_name}: {e:?}");
-                    return BreachOutcome::Failed;
-                }
-            }
+        for domain_name in unique_non_empty(&domains) {
+            let members = self.member_directory.members_of(&domain_name).await?;
+            let devices = self
+                .push
+                .devices(&domain_name, &alert.metric, &members)
+                .await?;
+            audiences.push((domain_name, devices));
         }
 
-        let outcome = if audiences.is_empty() {
+        if audiences.is_empty() {
             // A message with no domain would reach every tenant's browser, so it is dropped.
             log::error!(
                 "[Event] {label} alert for building {building} belongs to no domain, dropped. Alert: {message}",
                 label = alert.label
             );
-            BreachOutcome::Unroutable
-        } else {
-            self.deliver(&audiences, &alert, &message).await;
-            BreachOutcome::Delivered
-        };
-
-        if let Err(e) = self.cooldown.start(&key, COOLDOWN_SECONDS).await {
-            log::error!("[Event] Failed to arm the alert cooldown: {e:?}");
+            return Ok(BreachOutcome::Unroutable);
         }
-        outcome
-    }
 
-    /// Publishes one bell message per domain and pushes it to the members subscribed to the metric.
-    async fn deliver(
-        &self,
-        audiences: &[(String, HashSet<String>)],
-        alert: &AlertEvent,
-        message: &str,
-    ) {
         let title = breach_push_title(alert);
-        for (domain_name, members) in audiences {
+        for (domain_name, devices) in &audiences {
             let now = self.clock.now_millis();
             // the counter keeps ids apart when several messages share a millisecond
             let id = format!("{now}-{}", self.sent_count.fetch_add(1, Ordering::Relaxed));
             let sent = Notification {
                 metric: Some(alert.metric.clone()),
-                ..notification(id, now, Severity::Danger, &title, message, domain_name)
+                ..notification(id, now, Severity::Danger, &title, &message, domain_name)
             };
-            self.publish(&sent).await;
-            self.push
-                .to_domain(&sent, domain_name, &alert.metric, members)
-                .await;
+            self.bus.publish(&sent).await?;
+            self.push.send(&sent, devices).await;
         }
-    }
-
-    async fn publish(&self, sent: &Notification) {
-        if let Err(e) = self.bus.publish(sent).await {
-            log::error!("Failed to publish a notification: {e:?}");
-        }
+        Ok(BreachOutcome::Delivered)
     }
 }
 
@@ -174,6 +158,8 @@ fn unique_non_empty(domains: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use crate::domain::{
         AccountPreferences, Preference, SubscriptionKeys, TEMPERATURE, WebPushSubscription,
@@ -190,6 +176,7 @@ mod tests {
         bus: Arc<RecordingBus>,
         cooldown: Arc<InMemoryCooldown>,
         directory: Arc<StubDirectory>,
+        preferences: Arc<InMemoryPreferences>,
         sender: Arc<RecordingSender>,
     }
 
@@ -231,7 +218,11 @@ mod tests {
                 },
             });
 
-        let push = Arc::new(Push::new(subscriptions, preferences, sender.clone()));
+        let push = Arc::new(Push::new(
+            subscriptions,
+            preferences.clone(),
+            sender.clone(),
+        ));
         Fixture {
             alerts: Alerts::new(
                 bus.clone(),
@@ -244,6 +235,7 @@ mod tests {
             bus,
             cooldown,
             directory,
+            preferences,
             sender,
         }
     }
@@ -364,7 +356,7 @@ mod tests {
         assert_eq!(outcome.label(), "unsupported_metric");
         assert!(published(&fixture).is_empty());
         assert!(fixture.sender.endpoints().is_empty());
-        assert!(fixture.cooldown.started.lock().unwrap().is_empty());
+        assert!(fixture.cooldown.taken.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -393,12 +385,7 @@ mod tests {
     #[tokio::test]
     async fn a_co2_cooldown_never_silences_a_temperature_breach_in_the_same_room() {
         let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
-        fixture
-            .cooldown
-            .active
-            .lock()
-            .unwrap()
-            .push("alert:co2:b1:r1".to_string());
+        fixture.cooldown.take("alert:co2:b1:r1", 300).await.unwrap();
 
         let outcome = fixture.alerts.on_breach(&breach()).await;
 
@@ -417,7 +404,7 @@ mod tests {
             assert_eq!(fixture.alerts.on_breach(raw).await, BreachOutcome::Invalid);
         }
         assert!(published(&fixture).is_empty());
-        assert!(fixture.cooldown.started.lock().unwrap().is_empty());
+        assert!(fixture.cooldown.taken.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -427,27 +414,25 @@ mod tests {
         fixture.alerts.on_breach(&breach()).await;
 
         assert_eq!(
-            *fixture.cooldown.started.lock().unwrap(),
-            vec![("alert:temperature:b1:r1".to_string(), 300)]
+            *fixture.cooldown.taken.lock().unwrap(),
+            HashMap::from([("alert:temperature:b1:r1".to_string(), 300)])
         );
     }
 
     #[tokio::test]
-    async fn an_active_cooldown_suppresses_the_lookup_the_publish_and_the_rearm() {
+    async fn an_active_cooldown_suppresses_the_lookup_and_the_publish() {
         let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
         fixture
             .cooldown
-            .active
-            .lock()
-            .unwrap()
-            .push("alert:temperature:b1:r1".to_string());
+            .take("alert:temperature:b1:r1", 300)
+            .await
+            .unwrap();
 
         let outcome = fixture.alerts.on_breach(&breach()).await;
 
         assert_eq!(outcome, BreachOutcome::Suppressed);
         assert!(fixture.directory.calls.lock().unwrap().is_empty());
         assert!(published(&fixture).is_empty());
-        assert!(fixture.cooldown.started.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -459,7 +444,30 @@ mod tests {
         assert_eq!(outcome, BreachOutcome::Failed);
         assert!(published(&fixture).is_empty());
         assert!(fixture.sender.sent.lock().unwrap().is_empty());
-        assert!(fixture.cooldown.started.lock().unwrap().is_empty());
+        assert!(fixture.cooldown.taken.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_alert_the_bell_did_not_get_is_failed_and_not_muted() {
+        let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
+        fixture.bus.fails.store(true, Ordering::Relaxed);
+
+        let outcome = fixture.alerts.on_breach(&breach()).await;
+
+        assert_eq!(outcome, BreachOutcome::Failed);
+        assert!(fixture.cooldown.taken.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_subscribers_fail_the_alert_send_nothing_and_leave_it_unmuted() {
+        let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
+        fixture.preferences.fails.store(true, Ordering::Relaxed);
+
+        let outcome = fixture.alerts.on_breach(&breach()).await;
+
+        assert_eq!(outcome, BreachOutcome::Failed);
+        assert!(published(&fixture).is_empty());
+        assert!(fixture.cooldown.taken.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -484,7 +492,7 @@ mod tests {
         assert_eq!(outcome, BreachOutcome::Failed);
         assert!(published(&fixture).is_empty());
         assert!(fixture.sender.endpoints().is_empty());
-        assert!(fixture.cooldown.started.lock().unwrap().is_empty());
+        assert!(fixture.cooldown.taken.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -495,7 +503,7 @@ mod tests {
 
         assert_eq!(outcome, BreachOutcome::Unroutable);
         assert!(published(&fixture).is_empty());
-        assert_eq!(fixture.cooldown.started.lock().unwrap().len(), 1);
+        assert_eq!(fixture.cooldown.taken.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

@@ -25,44 +25,23 @@ impl Push {
         }
     }
 
-    pub async fn to_accounts(&self, payload: &Notification, account_ids: &[String]) {
-        if account_ids.is_empty() {
-            return;
-        }
-        let subscriptions = match self.subscriptions.find_by_accounts(account_ids).await {
-            Ok(subscriptions) => subscriptions,
-            Err(e) => {
-                log::error!("Failed to load push subscriptions: {e:?}");
-                return;
-            }
-        };
-        join_all(
-            subscriptions
-                .iter()
-                .map(|subscription| self.deliver(subscription, payload)),
-        )
-        .await;
-    }
-
-    /// Reaches the domain's current `members` who switched the type on: a choice outlives its membership.
-    pub async fn to_domain(
+    /// The devices of the domain's current `members` who switched the type on: a choice outlives its membership.
+    pub async fn devices(
         &self,
-        payload: &Notification,
         domain_name: &str,
         notification_type: &str,
         members: &HashSet<String>,
-    ) {
-        match self
+    ) -> anyhow::Result<Vec<WebPushSubscription>> {
+        let mut accounts = self
             .preferences
             .accounts_subscribed_to(domain_name, notification_type)
-            .await
-        {
-            Ok(mut accounts) => {
-                accounts.retain(|account_id| members.contains(account_id));
-                self.to_accounts(payload, &accounts).await
-            }
-            Err(e) => log::error!("Failed to resolve subscribers of {domain_name}: {e:?}"),
-        }
+            .await?;
+        accounts.retain(|account_id| members.contains(account_id));
+        self.subscriptions.find_by_accounts(&accounts).await
+    }
+
+    pub async fn send(&self, payload: &Notification, devices: &[WebPushSubscription]) {
+        join_all(devices.iter().map(|device| self.deliver(device, payload))).await;
     }
 
     async fn deliver(&self, subscription: &WebPushSubscription, payload: &Notification) {
@@ -146,46 +125,15 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn no_accounts_means_no_sends() {
-        let fixture = fixture(RecordingSender::default(), vec![]);
-        fixture.push.to_accounts(&sample(), &[]).await;
-        assert!(fixture.sender.endpoints().is_empty());
-    }
-
-    #[tokio::test]
-    async fn every_subscription_of_every_named_account_receives_the_payload() {
-        let fixture = fixture(RecordingSender::default(), vec![]);
-        store(
-            &fixture,
-            &[
-                subscription("ada", "https://push/1"),
-                subscription("ada", "https://push/2"),
-                subscription("bob", "https://push/3"),
-            ],
-        )
-        .await;
-
-        fixture
-            .push
-            .to_accounts(&sample(), &["ada".to_string()])
-            .await;
-
-        assert_eq!(
-            fixture.sender.endpoints(),
-            vec!["https://push/1", "https://push/2"]
-        );
+    async fn store_and_send(fixture: &Fixture, devices: &[WebPushSubscription]) {
+        store(fixture, devices).await;
+        fixture.push.send(&sample(), devices).await;
     }
 
     #[tokio::test]
     async fn a_gone_subscription_is_deleted() {
         let fixture = fixture(RecordingSender::with_gone(&["https://push/1"]), vec![]);
-        store(&fixture, &[subscription("ada", "https://push/1")]).await;
-
-        fixture
-            .push
-            .to_accounts(&sample(), &["ada".to_string()])
-            .await;
+        store_and_send(&fixture, &[subscription("ada", "https://push/1")]).await;
 
         assert!(
             fixture
@@ -200,12 +148,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_send_leaves_the_subscription_in_place() {
         let fixture = fixture(RecordingSender::with_failing(&["https://push/1"]), vec![]);
-        store(&fixture, &[subscription("ada", "https://push/1")]).await;
-
-        fixture
-            .push
-            .to_accounts(&sample(), &["ada".to_string()])
-            .await;
+        store_and_send(&fixture, &[subscription("ada", "https://push/1")]).await;
 
         assert_eq!(fixture.subscriptions.subscriptions.lock().unwrap().len(), 1);
     }
@@ -213,7 +156,7 @@ mod tests {
     #[tokio::test]
     async fn one_dead_endpoint_does_not_stop_the_rest_of_the_batch() {
         let fixture = fixture(RecordingSender::with_gone(&["https://push/1"]), vec![]);
-        store(
+        store_and_send(
             &fixture,
             &[
                 subscription("ada", "https://push/1"),
@@ -221,11 +164,6 @@ mod tests {
             ],
         )
         .await;
-
-        fixture
-            .push
-            .to_accounts(&sample(), &["ada".to_string()])
-            .await;
 
         assert_eq!(
             fixture.sender.endpoints(),
@@ -237,7 +175,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_domain_push_only_reaches_accounts_subscribed_to_that_type() {
+    async fn only_devices_of_accounts_subscribed_to_that_type_are_picked() {
         let fixture = fixture(
             RecordingSender::default(),
             vec![
@@ -251,6 +189,7 @@ mod tests {
             &fixture,
             &[
                 subscription("ada", "https://push/ada"),
+                subscription("ada", "https://push/ada-phone"),
                 subscription("bob", "https://push/bob"),
                 subscription("cy", "https://push/cy"),
                 subscription("dee", "https://push/dee"),
@@ -259,11 +198,13 @@ mod tests {
         .await;
 
         let members = ["ada", "bob", "cy"].map(String::from).into();
-        fixture
+        let devices = fixture
             .push
-            .to_domain(&sample(), "d1", TEMPERATURE, &members)
-            .await;
+            .devices("d1", TEMPERATURE, &members)
+            .await
+            .unwrap();
 
-        assert_eq!(fixture.sender.endpoints(), vec!["https://push/ada"]);
+        let endpoints: Vec<&str> = devices.iter().map(|d| d.endpoint.as_str()).collect();
+        assert_eq!(endpoints, ["https://push/ada", "https://push/ada-phone"]);
     }
 }

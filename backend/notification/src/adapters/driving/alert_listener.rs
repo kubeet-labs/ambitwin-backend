@@ -150,12 +150,12 @@ async fn consume(brokers: &str, alerts: Arc<Alerts>) -> anyhow::Result<()> {
                     .unwrap_or_else(|e| e.into_inner())
                     .started(partition, offset);
 
-                if let Disposition::Park(reason) = handle(&alerts, message.payload()).await
-                    && let Err(e) = park(&dead_letters, &message, reason).await
-                {
-                    // left uncommitted, so the record is redelivered
-                    log::error!("[Event] Failed to park an alert in {ALERTS_DLQ_TOPIC}: {e}");
-                    return;
+                if let Disposition::Park(reason) = handle(&alerts, message.payload()).await {
+                    // giving up would hold back every later commit
+                    while let Err(e) = park(&dead_letters, &message, reason).await {
+                        log::error!("[Event] Failed to park an alert in {ALERTS_DLQ_TOPIC}: {e}");
+                        tokio::time::sleep(RECONNECT_DELAY).await;
+                    }
                 }
 
                 let watermark = watermarks
