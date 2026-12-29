@@ -52,7 +52,8 @@ pub async fn make_state() -> (AppState, MockServer) {
 
 pub async fn state_with(is_twin_down: bool) -> (AppState, MockServer) {
     let twin = twin(is_twin_down).await;
-    let options = mongodb::options::ClientOptions::parse("mongodb://localhost:27017")
+    // nothing listens on port 1: every write fails, so a success needs tests/saving.rs
+    let options = mongodb::options::ClientOptions::parse("mongodb://127.0.0.1:1")
         .await
         .unwrap();
     let collection = mongodb::Client::with_options(options)
