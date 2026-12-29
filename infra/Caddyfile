@@ -22,15 +22,14 @@
     }
 
     handle @cors_preflight {
-        header Access-Control-Allow-Origin "{http.request.header.Origin}"
         header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
         header Access-Control-Allow-Headers "Content-Type, Authorization, Accept, Cookie"
-        header Access-Control-Allow-Credentials "true"
         header Access-Control-Max-Age "86400"
         respond "" 204
     }
 
-    header Access-Control-Allow-Origin "{http.request.header.Origin}"
+    # The Vite dev server; the app itself is on the gateway's own origin
+    header Access-Control-Allow-Origin "{$DEV_URL:http://localhost}:5173"
     header Access-Control-Allow-Credentials "true"
 
     # ── Claims Gateway (Keycloak token exchange, /me, JWKS) ─────────────────────

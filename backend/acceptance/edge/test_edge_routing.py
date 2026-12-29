@@ -126,3 +126,11 @@ def test_the_wifi_tick_crosses_the_edge_ungated():
 
     assert response.status_code == 401
     assert EDGE_REJECTION_MARKER not in response.text
+
+
+def test_another_website_is_not_an_allowed_origin():
+    response = httpx.get(
+        f"{EDGE_URL}/gateway/health", headers={"Origin": "https://evil.example"}
+    )
+
+    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
