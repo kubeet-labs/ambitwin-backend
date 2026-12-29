@@ -161,7 +161,7 @@ paths:
     post:
       tags: [Members]
       summary: Join a domain by yourself
-      description: Only for a domain whose `joinPolicy` is `open-via-idp`. The body is optional.
+      description: Only for a domain whose `joinPolicy` is `open-via-idp`. The body is optional. Someone who is already a member keeps their role.
       parameters:
         - $ref: '#/components/parameters/Domain'
       requestBody:
