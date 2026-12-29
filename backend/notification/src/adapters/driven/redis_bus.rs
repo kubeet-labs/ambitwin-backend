@@ -1,6 +1,6 @@
 use async_trait::async_trait;
-use redis::AsyncTypedCommands;
 use redis::aio::ConnectionManager;
+use redis::{AsyncTypedCommands, ExistenceCheck, SetExpiry, SetOptions};
 
 use crate::domain::{NOTIFICATIONS_CHANNEL, Notification};
 use crate::service::ports::{Cooldown, NotificationBus};
@@ -30,12 +30,16 @@ impl NotificationBus for RedisBus {
 
 #[async_trait]
 impl Cooldown for RedisBus {
-    async fn is_active(&self, key: &str) -> anyhow::Result<bool> {
-        Ok(self.connection.clone().get(key).await?.is_some())
+    async fn take(&self, key: &str, seconds: u64) -> anyhow::Result<bool> {
+        let options = SetOptions::default()
+            .conditional_set(ExistenceCheck::NX)
+            .with_expiration(SetExpiry::EX(seconds));
+        let mut connection = self.connection.clone();
+        Ok(connection.set_options(key, "1", options).await?.is_some())
     }
 
-    async fn start(&self, key: &str, seconds: u64) -> anyhow::Result<()> {
-        self.connection.clone().set_ex(key, "1", seconds).await?;
+    async fn release(&self, key: &str) -> anyhow::Result<()> {
+        self.connection.clone().del(key).await?;
         Ok(())
     }
 }

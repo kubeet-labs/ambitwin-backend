@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
+use futures::future::join_all;
 use rdkafka::message::Headers;
 use serde_json::Value;
 use wiremock::matchers::{method, path};
@@ -19,7 +20,7 @@ use notification::adapters::driving::alert_listener;
 use notification::domain::{
     ALERTS_DLQ_TOPIC, ALERTS_TOPIC, NOTIFICATIONS_CHANNEL, PreferenceUpdate, WebPushSubscription,
 };
-use notification::service::alerts::Alerts;
+use notification::service::alerts::{Alerts, BreachOutcome};
 use notification::service::ports::SystemClock;
 use notification::service::ports::{Cooldown, PreferenceStore, SubscriptionStore};
 use notification::service::push::Push;
@@ -47,6 +48,12 @@ async fn produce(payload: String) {
         )
         .await
         .unwrap();
+}
+
+fn breach(building: &str) -> String {
+    format!(
+        r#"{{"type":"temperature","label":"Temperature","unit":"°C","buildingId":"{building}","roomId":"r1","buildingName":"{building}","roomName":"r1","value":31.5,"direction":"high","threshold":25.0,"timestamp":1600000000000}}"#
+    )
 }
 
 fn redis_url() -> String {
@@ -149,10 +156,7 @@ async fn a_breach_produced_while_nobody_listens_is_still_delivered_on_return() {
     let twin = twin_returning(&building, &["eng"]).await;
     let (alerts, bus) = alerts(twin.uri()).await;
 
-    produce(format!(
-        r#"{{"type":"temperature","label":"Temperature","unit":"°C","buildingId":"{building}","roomId":"r1","buildingName":"{building}","roomName":"r1","value":31.5,"direction":"high","threshold":25.0,"timestamp":1600000000000}}"#
-    ))
-    .await;
+    produce(breach(&building)).await;
 
     let observer = next_notification().await;
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -170,18 +174,12 @@ async fn a_breach_produced_while_nobody_listens_is_still_delivered_on_return() {
     );
     assert_eq!(notification["type"], "danger");
     assert_eq!(notification["domainName"], "eng");
-    assert!(armed(&bus, &format!("alert:temperature:{building}:r1")).await);
+    assert!(
+        !bus.take(&format!("alert:temperature:{building}:r1"), 300)
+            .await
+            .unwrap()
+    );
     listener.abort();
-}
-
-async fn armed(bus: &RedisBus, key: &str) -> bool {
-    for _ in 0..50 {
-        if bus.is_active(key).await.unwrap() {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    false
 }
 
 #[tokio::test]
@@ -189,27 +187,39 @@ async fn a_second_breach_inside_the_cooldown_publishes_nothing() {
     let building = unique("b");
     let twin = twin_returning(&building, &["eng"]).await;
     let (alerts, bus) = alerts(twin.uri()).await;
-    bus.start(&format!("alert:temperature:{building}:r1"), 300)
+    bus.take(&format!("alert:temperature:{building}:r1"), 300)
         .await
         .unwrap();
 
-    alerts
-        .on_breach(&format!(
-            r#"{{"type":"temperature","label":"Temperature","unit":"°C","buildingId":"{building}","roomId":"r1","buildingName":"{building}","roomName":"r1","value":31.5,"direction":"high","threshold":25.0,"timestamp":1600000000000}}"#
-        ))
-        .await;
+    alerts.on_breach(&breach(&building)).await;
 
     assert_eq!(twin.received_requests().await.unwrap().len(), 0);
 }
 
 #[tokio::test]
-async fn a_cooldown_key_survives_a_round_trip_through_redis() {
+async fn equal_breaches_handled_together_alert_once() {
+    let building = unique("b");
+    let twin = twin_returning(&building, &["eng"]).await;
+    let (alerts, _) = alerts(twin.uri()).await;
+    let raw = breach(&building);
+
+    let outcomes = join_all((0..8).map(|_| alerts.on_breach(&raw))).await;
+
+    let delivered = outcomes
+        .iter()
+        .filter(|outcome| **outcome == BreachOutcome::Delivered);
+    assert_eq!(delivered.count(), 1);
+}
+
+#[tokio::test]
+async fn a_cooldown_is_taken_once_until_it_is_released() {
     let (_, bus) = alerts("http://unused".to_string()).await;
     let key = unique("cooldown:");
 
-    assert!(!bus.is_active(&key).await.unwrap());
-    bus.start(&key, 300).await.unwrap();
-    assert!(bus.is_active(&key).await.unwrap());
+    assert!(bus.take(&key, 300).await.unwrap());
+    assert!(!bus.take(&key, 300).await.unwrap());
+    bus.release(&key).await.unwrap();
+    assert!(bus.take(&key, 300).await.unwrap());
 }
 
 /// Consumes the dead-letter topic from the end of what already exists, so a

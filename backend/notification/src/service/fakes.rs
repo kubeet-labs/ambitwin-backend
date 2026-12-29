@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 
@@ -51,6 +52,7 @@ impl SubscriptionStore for InMemorySubscriptions {
 #[derive(Default)]
 pub struct InMemoryPreferences {
     pub records: Mutex<Vec<AccountPreferences>>,
+    pub fails: AtomicBool,
 }
 
 #[async_trait]
@@ -97,6 +99,9 @@ impl PreferenceStore for InMemoryPreferences {
         domain_name: &str,
         notification_type: &str,
     ) -> anyhow::Result<Vec<String>> {
+        if self.fails.load(Ordering::Relaxed) {
+            anyhow::bail!("MongoDB is down");
+        }
         let mut accounts: Vec<String> = Vec::new();
         for record in self.records.lock().unwrap().iter() {
             let matches = record.domain_name == domain_name
@@ -114,11 +119,15 @@ impl PreferenceStore for InMemoryPreferences {
 #[derive(Default)]
 pub struct RecordingBus {
     pub published: Mutex<Vec<Notification>>,
+    pub fails: AtomicBool,
 }
 
 #[async_trait]
 impl NotificationBus for RecordingBus {
     async fn publish(&self, notification: &Notification) -> anyhow::Result<()> {
+        if self.fails.load(Ordering::Relaxed) {
+            anyhow::bail!("Redis is down");
+        }
         self.published.lock().unwrap().push(notification.clone());
         Ok(())
     }
@@ -126,26 +135,20 @@ impl NotificationBus for RecordingBus {
 
 #[derive(Default)]
 pub struct InMemoryCooldown {
-    pub active: Mutex<Vec<String>>,
-    pub started: Mutex<Vec<(String, u64)>>,
+    pub taken: Mutex<HashMap<String, u64>>,
 }
 
 #[async_trait]
 impl Cooldown for InMemoryCooldown {
-    async fn is_active(&self, key: &str) -> anyhow::Result<bool> {
-        Ok(self
-            .active
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|active_key| active_key == key))
+    async fn take(&self, key: &str, seconds: u64) -> anyhow::Result<bool> {
+        let mut taken = self.taken.lock().unwrap();
+        let free = !taken.contains_key(key);
+        taken.entry(key.to_string()).or_insert(seconds);
+        Ok(free)
     }
 
-    async fn start(&self, key: &str, seconds: u64) -> anyhow::Result<()> {
-        self.started
-            .lock()
-            .unwrap()
-            .push((key.to_string(), seconds));
+    async fn release(&self, key: &str) -> anyhow::Result<()> {
+        self.taken.lock().unwrap().remove(key);
         Ok(())
     }
 }
