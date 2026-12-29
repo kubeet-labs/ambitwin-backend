@@ -8,5 +8,6 @@ ENV PYTHONUNBUFFERED=1
 COPY app ./app
 COPY collector.dev.json ./collector.json
 
+USER 65532
 ENTRYPOINT ["python", "-m", "app"]
 CMD ["--config", "collector.json", "--dry-run"]

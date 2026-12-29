@@ -69,6 +69,8 @@ spec:
           image: ghcr.io/kubeet-labs/ambitwin-agent:latest
           imagePullPolicy: IfNotPresent
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
           ports:
