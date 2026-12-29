@@ -85,8 +85,8 @@ spec:
               - /dashboard
               - /dashboard/*
 ---
-# tenancy's /internal/* trusts only an HMAC signature; outside callers never reach it.
-# Mirrored by the `handle /tenancy/internal*` block in infra/Caddyfile.
+# tenancy's /internal/* trusts only an HMAC signature, /metrics counts every domain together: no outside caller.
+# Mirrored in infra/Caddyfile by `handle /tenancy/internal*` and by `respond /metrics*`.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -100,4 +100,4 @@ spec:
   rules:
     - to:
         - operation:
-            paths: ["/tenancy/internal", "/tenancy/internal/*"]
+            paths: ["/tenancy/internal", "/tenancy/internal/*", "/{*}/metrics", "/{*}/metrics/"]
