@@ -29,11 +29,7 @@ async fn next_message(pubsub: &mut redis::aio::PubSub) -> serde_json::Value {
     serde_json::from_str(&payload).unwrap()
 }
 
-#[tokio::test]
-async fn a_telemetry_event_reaches_the_raw_channel() {
-    let mut pubsub = subscribe(RAW_CHANNEL).await;
-    let fanout = RedisFanout::connect(&redis_url()).await.unwrap();
-
+async fn publish_a_reading(fanout: &RedisFanout) {
     fanout
         .publish_telemetry(
             "b1",
@@ -47,6 +43,15 @@ async fn a_telemetry_event_reaches_the_raw_channel() {
             }],
         )
         .await;
+}
+
+// one test, not two: the kill hits every client on the server
+#[tokio::test]
+async fn a_telemetry_event_reaches_the_raw_channel_also_after_redis_drops_the_connection() {
+    let mut pubsub = subscribe(RAW_CHANNEL).await;
+    let fanout = RedisFanout::connect(&redis_url()).await.unwrap();
+
+    publish_a_reading(&fanout).await;
 
     let body = next_message(&mut pubsub).await;
     assert!(
@@ -59,4 +64,20 @@ async fn a_telemetry_event_reaches_the_raw_channel() {
     assert_eq!(reading["type"], "temperature");
     assert_eq!(reading["roomId"], "r1");
     assert_eq!(reading["value"], 21.5);
+
+    let mut admin = redis::Client::open(redis_url())
+        .unwrap()
+        .get_multiplexed_async_connection()
+        .await
+        .unwrap();
+    redis::cmd("CLIENT")
+        .arg(&["KILL", "TYPE", "normal"])
+        .exec_async(&mut admin)
+        .await
+        .unwrap();
+    // the first publish only finds out that the connection is gone
+    publish_a_reading(&fanout).await;
+    publish_a_reading(&fanout).await;
+
+    assert_eq!(next_message(&mut pubsub).await["buildingId"], "b1");
 }
