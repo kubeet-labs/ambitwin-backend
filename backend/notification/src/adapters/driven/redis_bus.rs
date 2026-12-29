@@ -1,20 +1,18 @@
 use async_trait::async_trait;
 use redis::AsyncTypedCommands;
-use redis::aio::MultiplexedConnection;
+use redis::aio::ConnectionManager;
 
 use crate::domain::{NOTIFICATIONS_CHANNEL, Notification};
 use crate::service::ports::{Cooldown, NotificationBus};
 
 #[derive(Clone)]
 pub struct RedisBus {
-    connection: MultiplexedConnection,
+    connection: ConnectionManager,
 }
 
 impl RedisBus {
     pub async fn connect(url: &str) -> anyhow::Result<Self> {
-        let connection = redis::Client::open(url)?
-            .get_multiplexed_async_connection()
-            .await?;
+        let connection = ConnectionManager::new(redis::Client::open(url)?).await?;
         Ok(RedisBus { connection })
     }
 }

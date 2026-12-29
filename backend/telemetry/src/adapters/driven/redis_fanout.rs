@@ -3,18 +3,20 @@ use crate::kernel::ports::Fanout;
 use crate::types::reading::Reading;
 use async_trait::async_trait;
 use redis::AsyncCommands;
-use redis::aio::MultiplexedConnection;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use serde_json::Value;
 use telemetry_schema::{RAW_CHANNEL, TelemetryEnvelope, TelemetryReading};
 
 pub struct RedisFanout {
-    connection: MultiplexedConnection,
+    connection: ConnectionManager,
 }
 
 impl RedisFanout {
     pub async fn connect(url: &str) -> anyhow::Result<Self> {
         let client = redis::Client::open(url)?;
-        let connection = client.get_multiplexed_async_connection().await?;
+        // every ingest waits for its publish: with the default retries a Redis outage holds each one for seconds
+        let config = ConnectionManagerConfig::new().set_number_of_retries(0);
+        let connection = ConnectionManager::new_with_config(client, config).await?;
         Ok(Self { connection })
     }
 
