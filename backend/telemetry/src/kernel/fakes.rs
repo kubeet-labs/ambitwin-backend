@@ -594,7 +594,8 @@ pub struct FixedClock(pub i64);
 
 impl Default for FixedClock {
     fn default() -> Self {
-        Self(1_700_000_000_000)
+        // the moment of `schemas/fixtures/wifi-observations.json`
+        Self(1_761_300_000_000)
     }
 }
 

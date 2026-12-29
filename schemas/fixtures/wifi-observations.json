@@ -2,7 +2,7 @@
   "description": "One building tick from ap-collector: how many phones each router says it serves. The router does the counting, so no phone is ever listed. POSTed to telemetry, which checks the signature and every rule here, then adds the counts up per router room. Built by ap-collector (Python).",
   "rules": {
     "buildingId": "The building whose device key signed the batch.",
-    "tick": "When the collector took the snapshot, Unix milliseconds.",
+    "tick": "When the collector took the snapshot, Unix milliseconds. Refused when more than 14 days old or 5 minutes ahead of telemetry's clock.",
     "connected": "Router sensorId to the number of phones connected to it. A router missing here failed: its phones are unknown, not gone.",
     "devicesPerPerson": "Optional. The site's phones-per-person factor, above 0: telemetry divides each room's phone count by it, rounding up, into ratioDeviceCount. Absent: totalDeviceCount only.",
     "phones": "Never. No address, no token, no signal: nothing here is about one phone."

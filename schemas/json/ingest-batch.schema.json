@@ -36,7 +36,7 @@
           ]
         },
         "roomId": { "type": "string", "minLength": 1 },
-        "timestamp": { "type": "number", "description": "Epoch milliseconds." },
+        "timestamp": { "type": "number", "description": "Epoch milliseconds, from 14 days ago to 5 minutes from now by telemetry's clock. Outside that, the batch is refused." },
         "value": { "type": "number" }
       },
       "allOf": [

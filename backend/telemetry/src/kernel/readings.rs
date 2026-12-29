@@ -83,7 +83,7 @@ mod tests {
     use super::*;
     use crate::kernel::fakes::{FakeReadings, FixedClock, fake_metric, reading};
 
-    const NOW: i64 = 1_700_000_000_000;
+    const NOW: i64 = 1_761_300_000_000;
     const DAY_MS: i64 = 86_400_000;
 
     struct Harness {

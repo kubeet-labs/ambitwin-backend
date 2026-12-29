@@ -20,6 +20,10 @@ pub struct Ingest {
 
 pub const MAX_BATCH_READINGS: usize = 500;
 
+/// The retention policy of `readings` and `router_counts`: an older row is dropped anyway.
+const MAX_AGE_MS: i64 = 14 * 24 * 60 * 60 * 1000;
+const MAX_AHEAD_MS: i64 = 5 * 60 * 1000;
+
 impl Ingest {
     pub async fn accept(&self, building_id: &str, items: &[Value]) -> Result<usize, DomainError> {
         if items.len() > MAX_BATCH_READINGS {
@@ -102,9 +106,21 @@ impl Ingest {
             payload.insert("buildingId".to_owned(), Value::from(building_id));
         }
 
-        plugin
+        let reading = plugin
             .validate(&Value::Object(payload))
-            .map_err(|messages| messages.join(" "))
+            .map_err(|messages| messages.join(" "))?;
+        self.check_time(reading.ts_ms)
+            .map_err(|problem| format!("timestamp: {problem}"))?;
+        Ok(reading)
+    }
+
+    /// The latest value is the one with the newest date, so a date in the future would hide every real one.
+    pub fn check_time(&self, ts_ms: i64) -> Result<(), &'static str> {
+        let now_ms = self.clock.now_ms();
+        if (now_ms - MAX_AGE_MS..=now_ms + MAX_AHEAD_MS).contains(&ts_ms) {
+            return Ok(());
+        }
+        Err("must be epoch milliseconds, from 14 days ago to 5 minutes from now.")
     }
 
     async fn raise_breach(&self, reading: &Reading, resolved: Option<Bounds>) {
@@ -212,7 +228,7 @@ mod tests {
     }
 
     fn item(room: &str, value: f64) -> Value {
-        json!({ "type": "fake", "roomId": room, "timestamp": 1_699_999_000_000i64, "value": value })
+        json!({ "type": "fake", "roomId": room, "timestamp": 1_761_299_000_000i64, "value": value })
     }
 
     #[tokio::test]
@@ -269,6 +285,31 @@ mod tests {
             "all-or-nothing: nothing persists when one reading fails"
         );
         assert!(h.fanout.batches.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reading_is_dated_from_fourteen_days_ago_to_five_minutes_from_now() {
+        let h = plain();
+        let now = h.ingest.clock.now_ms();
+        let dated = |timestamp: Value| {
+            let mut reading = item("r1", 1.0);
+            reading["timestamp"] = timestamp;
+            [reading]
+        };
+
+        for ts_ms in [now - MAX_AGE_MS, now + MAX_AHEAD_MS] {
+            h.ingest.accept("b1", &dated(json!(ts_ms))).await.unwrap();
+        }
+        for timestamp in [
+            json!(now - MAX_AGE_MS - 1),
+            json!(now + MAX_AHEAD_MS + 1),
+            json!(now * 1_000_000),
+            json!(1e300),
+        ] {
+            let refused = h.ingest.accept("b1", &dated(timestamp)).await;
+            assert!(matches!(refused, Err(DomainError::Validation(_))));
+        }
+        assert_eq!(h.readings.inserted.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -349,7 +390,7 @@ mod tests {
         assert_eq!(published[0].value, 21.5);
         assert_eq!(
             *h.fanout.ingested_at_ms.lock().unwrap(),
-            Some(1_700_000_000_000)
+            Some(1_761_300_000_000)
         );
     }
 

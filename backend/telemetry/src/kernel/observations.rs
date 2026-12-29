@@ -26,6 +26,9 @@ impl Observations {
         if !problems.is_empty() {
             return Err(DomainError::Validation(problems.join(" ")));
         }
+        self.ingest
+            .check_time(tick.tick as i64)
+            .map_err(|problem| DomainError::Validation(format!("tick: {problem}")))?;
         let sensors = self.sensors.by_building(&tick.building_id).await?;
         let counted = router_counts(&tick, &sensors);
         if !counted.is_empty() {
@@ -206,6 +209,18 @@ mod tests {
                 case["name"]
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_tick_from_the_future_counts_nothing() {
+        let h = harness(&[("out", ROUTER, None)]);
+        let mut body: Value = serde_json::from_slice(&tick(&[("out", 5)], None)).unwrap();
+        body["tick"] = json!(1_792_836_000_000i64);
+
+        let refused = h.observations.accept(body.to_string().as_bytes()).await;
+
+        assert!(matches!(refused, Err(DomainError::Validation(_))));
+        assert!(h.readings.router_counts.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
