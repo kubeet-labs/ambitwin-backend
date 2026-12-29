@@ -1,4 +1,6 @@
+import http.client
 import json
+import urllib.error
 
 import pytest
 
@@ -155,8 +157,9 @@ def test_login_top_level_json_rpc_error_raises(monkeypatch):
         login(URL, "collector", "collector", timeout=3)
 
 
-def test_login_malformed_json_raises(monkeypatch):
-    _mock_urlopen(monkeypatch, body=b"not json")
+@pytest.mark.parametrize("body", [b"not json", b"[]", b"\x80"], ids=["text", "list", "not utf-8"])
+def test_login_answer_that_is_not_a_json_object_raises(monkeypatch, body):
+    _mock_urlopen(monkeypatch, body=body)
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
@@ -170,20 +173,27 @@ def test_login_response_with_no_result_or_error_raises(monkeypatch):
         login(URL, "collector", "collector", timeout=3)
 
 
-def test_login_unreachable_ap_raises(monkeypatch):
-    import urllib.error
-
-    _mock_urlopen(monkeypatch, raise_error=urllib.error.URLError("connection refused"))
+@pytest.mark.parametrize(
+    "error",
+    [
+        urllib.error.URLError("connection refused"),
+        TimeoutError(),
+        http.client.RemoteDisconnected("closed"),
+        http.client.IncompleteRead(b""),
+        http.client.InvalidURL("nonnumeric port"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_login_unreachable_ap_raises(monkeypatch, error):
+    _mock_urlopen(monkeypatch, raise_error=error)
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
 
 
-def test_login_timeout_raises(monkeypatch):
-    _mock_urlopen(monkeypatch, raise_error=TimeoutError())
-
+def test_login_url_without_a_scheme_raises():
     with pytest.raises(UbusError):
-        login(URL, "collector", "collector", timeout=3)
+        login("ap-a.example/ubus", "collector", "collector", timeout=3)
 
 
 def test_connected_count_asks_the_router_for_a_number_and_nothing_else(monkeypatch):

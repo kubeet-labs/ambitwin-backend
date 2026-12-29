@@ -1,4 +1,5 @@
 import email.message
+import http.client
 import json
 import urllib.error
 from pathlib import Path
@@ -67,8 +68,9 @@ def test_post_observations_signs_the_exact_serialised_bytes(monkeypatch):
         urllib.error.HTTPError(_URL, 400, "Bad Request", email.message.Message(), None),
         urllib.error.URLError("connection refused"),
         TimeoutError(),
+        http.client.RemoteDisconnected("closed"),
     ],
-    ids=["refused", "unreachable", "timeout"],
+    ids=["refused", "unreachable", "timeout", "closed"],
 )
 def test_post_observations_raises_when_the_tick_is_not_accepted(monkeypatch, error):
     _mock_urlopen(monkeypatch, error=error)

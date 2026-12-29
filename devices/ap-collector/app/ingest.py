@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -38,5 +39,5 @@ def post_observations(
             pass
     except urllib.error.HTTPError as error:
         raise IngestError(f"{telemetry_url} returned {error.code}: {error.reason}") from error
-    except (urllib.error.URLError, TimeoutError) as error:
+    except (OSError, http.client.HTTPException) as error:
         raise IngestError(f"{telemetry_url} unreachable: {error}") from error

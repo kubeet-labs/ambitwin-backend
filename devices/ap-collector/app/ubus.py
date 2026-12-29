@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import enum
+import http.client
 import json
-import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -52,17 +52,19 @@ def _rpc(url: str, timeout: int, params: list[Any]) -> dict[str, Any]:
     a bare one-element list on failure, carrying no payload at all.
     """
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "call", "params": params}).encode()
-    request = urllib.request.Request(  # noqa: S310
-        url,
-        data=body,
-        headers={"content-type": "application/json"},
-        method="POST",
-    )
     try:
+        request = urllib.request.Request(  # noqa: S310
+            url,
+            data=body,
+            headers={"content-type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             parsed = json.loads(response.read())
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+    except (OSError, http.client.HTTPException, ValueError) as error:
         raise UbusError(f"{url} unreachable: {error}") from error
+    if not isinstance(parsed, dict):
+        raise UbusError(f"{url} did not answer a JSON object")
 
     if "error" in parsed:
         raise UbusError(f"{url} returned a JSON-RPC error: {parsed['error']}")

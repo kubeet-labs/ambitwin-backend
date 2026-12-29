@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import sys
 import time
@@ -58,7 +59,7 @@ def fetch_routers(
             answer = json.loads(response.read())
     except urllib.error.HTTPError as error:
         raise SyncError(f"{request.full_url} returned {error.code}: {error.reason}") from error
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+    except (OSError, http.client.HTTPException, ValueError) as error:
         raise SyncError(f"{request.full_url} unreadable: {error}") from error
     try:
         return parse_answer(answer)
