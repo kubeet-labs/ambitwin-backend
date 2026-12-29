@@ -24,4 +24,5 @@ COPY backend/agent/app ./app
 COPY backend/agent/alembic ./alembic
 COPY backend/agent/alembic.ini ./
 EXPOSE 3000
+USER 65532
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 3000"]

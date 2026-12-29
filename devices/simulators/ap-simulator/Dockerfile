@@ -19,4 +19,5 @@ ENV PATH="/app/.venv/bin:$PATH"
 COPY . .
 
 EXPOSE 3000
+USER 65532
 CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "3000"]
