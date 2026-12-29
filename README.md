@@ -86,7 +86,6 @@ just stack dev chat --dry-run            # check what "chat" would leave out
 | Keycloak | http://localhost:8090 | `KEYCLOAK_ADMIN_USER` and `KEYCLOAK_ADMIN_PASSWORD` in `.env` |
 | Langfuse (assistant traces) | http://localhost:3030 | `admin@ambitwin.local` / `langfuse-admin` |
 | Grafana | http://localhost/grafana/ | `admin` / `admin` |
-| Prometheus | http://localhost/prometheus/ | none |
 | MongoDB pages, `dev` only | http://localhost/twin-db-gui/, and the same with `chat`, `notification`, `dashboard` | `admin` / `pass` |
 
 Each service answers under its own prefix: `/gateway`, `/tenancy`, `/twin`, `/telemetry`, `/dashboard`, `/notification`, `/chat`, `/agent`, `/socket.io`. Without a session they answer `401`, except `/gateway`, `/agent` and the signed device routes of `/telemetry`. The routes are in `infra/Caddyfile`, the API specs in `schemas/openapi/`.

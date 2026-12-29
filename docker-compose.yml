@@ -136,8 +136,6 @@ services:
     container_name: ambitwin-prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
-      - "--web.external-url=${DEV_URL}:${BACKEND_PORT}/prometheus/"
-      - "--web.route-prefix=/"
     volumes:
       - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z
       - ./infra/observability/prometheus.rules.yml:/etc/prometheus/prometheus.rules.yml:ro,z

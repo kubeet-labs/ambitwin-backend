@@ -81,6 +81,22 @@ def test_tenancy_internal_routes_never_cross_the_edge():
         assert EDGE_REJECTION_MARKER not in response.text
 
 
+def test_metrics_never_cross_the_edge():
+    """/metrics counts every domain together. Prometheus scrapes it inside the network."""
+    services = ["twin", "telemetry", "notification", "chat", "dashboard"]
+
+    with httpx.Client(timeout=10.0) as client:
+        responses = [
+            client.get(f"{EDGE_URL}/{service}/{path}")
+            for service in services
+            for path in ("metrics", "metrics/")
+        ]
+
+    for response in responses:
+        assert response.status_code == 403
+        assert EDGE_REJECTION_MARKER not in response.text
+
+
 def test_the_collector_read_crosses_the_edge_ungated():
     """A collector carries no user JWT either. /telemetry/collector is the second exact
     path both edges let through; telemetry verifies its signed timestamp itself. Unsigned,
