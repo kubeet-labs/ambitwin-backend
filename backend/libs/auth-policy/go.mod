@@ -4,7 +4,7 @@ go 1.27.1
 
 require (
 	github.com/NickGhignatti/ambitwin/server/auth-contracts v0.0.0
-	github.com/cedar-policy/cedar-go v1.9.4
+	github.com/cedar-policy/cedar-go v1.9.5
 )
 
 require (
