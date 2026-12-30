@@ -122,7 +122,9 @@ func writeErr(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 	case errors.Is(err, service.ErrDomainNameTaken), errors.Is(err, service.ErrLastAdminCannotLeave):
 		http.Error(w, err.Error(), http.StatusConflict)
-	case errors.Is(err, service.ErrInviteCodeInvalid), errors.Is(err, service.ErrUnknownRole):
+	case errors.Is(err, service.ErrInviteCodeInvalid),
+		errors.Is(err, service.ErrUnknownRole),
+		errors.Is(err, service.ErrUnknownJoinPolicy):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
 		log.Printf("tenancy: %v", err)

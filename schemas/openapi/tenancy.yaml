@@ -53,7 +53,6 @@ components:
       description: |
         `open-via-idp` lets anyone join by themselves; `invite-only` needs an invite or a code.
         `company-login` takes in, at their first sign-in, the people the organization's own login vouches for.
-        The value is not checked on create: any other string is stored and acts as invite-only.
 
     Domain:
       type: object
@@ -137,7 +136,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Domain' }
         '400':
-          description: Bad body, or `name and displayName are required`.
+          description: Bad body, `name and displayName are required`, or `unknown join policy`.
           content: { text/plain: { schema: { type: string } } }
         '409':
           description: '`domain name is already taken`'
@@ -278,7 +277,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Domain' }
         '400':
-          description: Bad body, or `name and displayName are required`.
+          description: Bad body, `name and displayName are required`, or `unknown join policy`.
           content: { text/plain: { schema: { type: string } } }
         '403':
           description: Not a manager of the parent, or no such domain.

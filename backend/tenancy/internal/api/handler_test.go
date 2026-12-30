@@ -435,6 +435,20 @@ func TestCreateOwnDomain_RequiresNameAndDisplayName(t *testing.T) {
 	}
 }
 
+func TestCreateDomain_UnknownJoinPolicyIs400(t *testing.T) {
+	body := []byte(`{"name":"eng","displayName":"Eng","joinPolicy":"anyone"}`)
+	for _, req := range []*http.Request{
+		userRequest(t, http.MethodPost, "/domains", admin, nil, body),
+		userRequest(t, http.MethodPost, "/domains/acme/subdomains", admin, adminOf("acme"), body),
+		signedInternalRequest(t, http.MethodPost, "/internal/domains", body),
+	} {
+		r, _ := acmeWith(t, map[string]string{})
+		if rec := do(r, req); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400: %s", req.URL.Path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestStoreFailureIsLogged(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
