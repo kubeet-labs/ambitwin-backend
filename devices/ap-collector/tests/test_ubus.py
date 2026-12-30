@@ -1,6 +1,9 @@
+import contextlib
 import http.client
 import json
-import urllib.error
+import socket
+import threading
+import time
 
 import pytest
 
@@ -18,20 +21,6 @@ from app.ubus import (
 URL = "http://ap-a.example/ubus"
 
 
-class _FakeResponse:
-    def __init__(self, body: bytes):
-        self._body = body
-
-    def read(self):
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 def _ok(payload=None):
     result = [0] if payload is None else [0, payload]
     return json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
@@ -41,37 +30,23 @@ def _status(code):
     return json.dumps({"jsonrpc": "2.0", "id": 1, "result": [code]}).encode()
 
 
-def _mock_urlopen(monkeypatch, body: bytes | None = None, raise_error: Exception | None = None):
-    captured = {}
-
-    def fake(request, timeout=None):
-        captured["request"] = request
-        captured["timeout"] = timeout
-        if raise_error is not None:
-            raise raise_error
-        return _FakeResponse(body or b"")
-
-    monkeypatch.setattr("urllib.request.urlopen", fake)
-    return captured
-
-
-def _mock_sequence(monkeypatch, *responses):
-    """Each item is either response bytes or an Exception, consumed in call order."""
+def _mock_answers(monkeypatch, *answers: bytes | Exception):
+    """Each answer is given, or raised, in call order. Returns the calls made."""
     calls = []
 
-    def fake(request, timeout=None):
-        calls.append(request)
-        item = responses[len(calls) - 1]
-        if isinstance(item, Exception):
-            raise item
-        return _FakeResponse(item)
+    def fake(url, body, timeout):
+        calls.append((url, json.loads(body), timeout))
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("app.ubus._post", fake)
     return calls
 
 
-def _method_of(request) -> str:
-    return json.loads(request.data)["params"][2]
+def _method_of(call) -> str:
+    return call[1]["params"][2]
 
 
 def _ap(**overrides) -> AccessPoint:
@@ -96,7 +71,7 @@ def _status_of(*networks: tuple[str, int]) -> bytes:
 
 
 def test_login_returns_token_on_success(monkeypatch):
-    _mock_urlopen(monkeypatch, body=_ok({"ubus_rpc_session": "tok123"}))
+    _mock_answers(monkeypatch, _ok({"ubus_rpc_session": "tok123"}))
 
     token = login(URL, "collector", "collector", timeout=3)
 
@@ -104,15 +79,12 @@ def test_login_returns_token_on_success(monkeypatch):
 
 
 def test_login_sends_null_session_and_correct_params(monkeypatch):
-    captured = _mock_urlopen(monkeypatch, body=_ok({"ubus_rpc_session": "tok123"}))
+    calls = _mock_answers(monkeypatch, _ok({"ubus_rpc_session": "tok123"}))
 
     login(URL, "alice", "s3cret", timeout=3)
 
-    request = captured["request"]
-    assert request.get_method() == "POST"
-    assert request.full_url == URL
-    assert captured["timeout"] == 3
-    body = json.loads(request.data)
+    ((url, body, timeout),) = calls
+    assert (url, timeout) == (URL, 3)
     assert body["method"] == "call"
     assert body["params"] == [
         NULL_SESSION,
@@ -123,7 +95,7 @@ def test_login_sends_null_session_and_correct_params(monkeypatch):
 
 
 def test_login_wrong_password_raises_permission_denied(monkeypatch):
-    _mock_urlopen(monkeypatch, body=_status(UbusState.UBUS_STATUS_PERMISSION_DENIED.value))
+    _mock_answers(monkeypatch, _status(UbusState.UBUS_STATUS_PERMISSION_DENIED.value))
 
     with pytest.raises(UbusStatusError) as exc_info:
         login(URL, "collector", "wrong", timeout=3)
@@ -132,14 +104,14 @@ def test_login_wrong_password_raises_permission_denied(monkeypatch):
 
 
 def test_login_missing_token_raises(monkeypatch):
-    _mock_urlopen(monkeypatch, body=_ok({}))
+    _mock_answers(monkeypatch, _ok({}))
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
 
 
 def test_login_unknown_status_code_raises_ubus_error_not_status_error(monkeypatch):
-    _mock_urlopen(monkeypatch, body=_status(99))
+    _mock_answers(monkeypatch, _status(99))
 
     with pytest.raises(UbusError) as exc_info:
         login(URL, "collector", "collector", timeout=3)
@@ -151,7 +123,7 @@ def test_login_top_level_json_rpc_error_raises(monkeypatch):
     body = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "boom"}}
     ).encode()
-    _mock_urlopen(monkeypatch, body=body)
+    _mock_answers(monkeypatch, body)
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
@@ -159,7 +131,7 @@ def test_login_top_level_json_rpc_error_raises(monkeypatch):
 
 @pytest.mark.parametrize("body", [b"not json", b"[]", b"\x80"], ids=["text", "list", "not utf-8"])
 def test_login_answer_that_is_not_a_json_object_raises(monkeypatch, body):
-    _mock_urlopen(monkeypatch, body=body)
+    _mock_answers(monkeypatch, body)
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
@@ -167,7 +139,7 @@ def test_login_answer_that_is_not_a_json_object_raises(monkeypatch, body):
 
 def test_login_response_with_no_result_or_error_raises(monkeypatch):
     body = json.dumps({"jsonrpc": "2.0", "id": 1}).encode()
-    _mock_urlopen(monkeypatch, body=body)
+    _mock_answers(monkeypatch, body)
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
@@ -176,7 +148,7 @@ def test_login_response_with_no_result_or_error_raises(monkeypatch):
 @pytest.mark.parametrize(
     "error",
     [
-        urllib.error.URLError("connection refused"),
+        ConnectionRefusedError("connection refused"),
         TimeoutError(),
         http.client.RemoteDisconnected("closed"),
         http.client.IncompleteRead(b""),
@@ -185,7 +157,7 @@ def test_login_response_with_no_result_or_error_raises(monkeypatch):
     ids=lambda error: type(error).__name__,
 )
 def test_login_unreachable_ap_raises(monkeypatch, error):
-    _mock_urlopen(monkeypatch, raise_error=error)
+    _mock_answers(monkeypatch, error)
 
     with pytest.raises(UbusError):
         login(URL, "collector", "collector", timeout=3)
@@ -197,10 +169,10 @@ def test_login_url_without_a_scheme_raises():
 
 
 def test_connected_count_asks_the_router_for_a_number_and_nothing_else(monkeypatch):
-    captured = _mock_urlopen(monkeypatch, body=_status_of(("wlan0", 12)))
+    calls = _mock_answers(monkeypatch, _status_of(("wlan0", 12)))
 
     assert connected_count(URL, "tok", "wlan0", timeout=3) == 12
-    assert json.loads(captured["request"].data)["params"] == [
+    assert calls[0][1]["params"] == [
         "tok",
         "file",
         "exec",
@@ -209,7 +181,7 @@ def test_connected_count_asks_the_router_for_a_number_and_nothing_else(monkeypat
 
 
 def test_connected_count_ignores_the_radios_other_networks(monkeypatch):
-    _mock_urlopen(monkeypatch, body=_status_of(("wlan0", 12), ("wlan0-guest", 30)))
+    _mock_answers(monkeypatch, _status_of(("wlan0", 12), ("wlan0-guest", 30)))
 
     assert connected_count(URL, "tok", "wlan0-guest", timeout=3) == 30
 
@@ -226,14 +198,14 @@ def test_connected_count_ignores_the_radios_other_networks(monkeypatch):
     ids=["other-interface", "hostapd-down", "no-count", "not-a-number", "empty"],
 )
 def test_connected_count_without_a_count_raises_rather_than_reading_zero(monkeypatch, body):
-    _mock_urlopen(monkeypatch, body=body)
+    _mock_answers(monkeypatch, body)
 
     with pytest.raises(UbusError):
         connected_count(URL, "tok", "wlan0", timeout=3)
 
 
 def test_session_logs_in_once_and_reuses_cached_token(monkeypatch):
-    calls = _mock_sequence(
+    calls = _mock_answers(
         monkeypatch,
         _ok({"ubus_rpc_session": "tok1"}),
         _status_of(("wlan0", 12)),
@@ -246,7 +218,7 @@ def test_session_logs_in_once_and_reuses_cached_token(monkeypatch):
 
 
 def test_session_retries_once_on_expired_session(monkeypatch):
-    calls = _mock_sequence(
+    calls = _mock_answers(
         monkeypatch,
         _ok({"ubus_rpc_session": "tok1"}),
         _status(UbusState.UBUS_STATUS_PERMISSION_DENIED.value),
@@ -260,7 +232,7 @@ def test_session_retries_once_on_expired_session(monkeypatch):
 
 
 def test_session_raises_after_second_consecutive_permission_denied(monkeypatch):
-    calls = _mock_sequence(
+    calls = _mock_answers(
         monkeypatch,
         _ok({"ubus_rpc_session": "tok1"}),
         _status(UbusState.UBUS_STATUS_PERMISSION_DENIED.value),
@@ -276,12 +248,10 @@ def test_session_raises_after_second_consecutive_permission_denied(monkeypatch):
 
 
 def test_session_does_not_retry_on_transport_failure(monkeypatch):
-    import urllib.error
-
-    calls = _mock_sequence(
+    calls = _mock_answers(
         monkeypatch,
         _ok({"ubus_rpc_session": "tok1"}),
-        urllib.error.URLError("connection refused"),
+        ConnectionRefusedError("connection refused"),
     )
     session = ApSession(_ap(), timeout=3)
 
@@ -293,7 +263,30 @@ def test_session_does_not_retry_on_transport_failure(monkeypatch):
 
 def test_session_adds_up_its_interfaces_even_on_one_radio(monkeypatch):
     radio = _status_of(("wlan0", 12), ("wlan0-guest", 30))
-    _mock_sequence(monkeypatch, _ok({"ubus_rpc_session": "tok1"}), radio, radio)
+    _mock_answers(monkeypatch, _ok({"ubus_rpc_session": "tok1"}), radio, radio)
     session = ApSession(_ap(ifaces=["wlan0", "wlan0-guest"]), timeout=3)
 
     assert session.connected() == 42
+
+
+@pytest.mark.parametrize(
+    "start",
+    [b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n", b"HTTP/1.1 200 OK\r\nX-Slow: "],
+    ids=["body", "headers"],
+)
+def test_a_router_that_never_finishes_its_answer_is_given_up(start):
+    def drip():
+        connection, _ = server.accept()
+        with connection, contextlib.suppress(OSError):
+            connection.sendall(start)
+            while True:
+                connection.sendall(b" ")
+                time.sleep(0.05)
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=drip, daemon=True).start()
+        began = time.monotonic()
+        with pytest.raises(UbusError):
+            login(f"http://127.0.0.1:{server.getsockname()[1]}/ubus", "u", "p", timeout=1)
+
+    assert time.monotonic() - began < 3

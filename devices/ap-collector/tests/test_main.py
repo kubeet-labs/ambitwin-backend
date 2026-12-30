@@ -5,6 +5,8 @@ import json
 import urllib.error
 from pathlib import Path
 
+import pytest
+
 from app.__main__ import _refreshing, main
 
 
@@ -22,9 +24,13 @@ class _FakeResponse:
         return False
 
 
-def _fake_ubus_urlopen(request, timeout=None):
-    body = json.loads(request.data)
-    method = body["params"][2]
+@pytest.fixture(autouse=True)
+def _ubus(monkeypatch):
+    monkeypatch.setattr("app.ubus._post", _fake_ubus_post)
+
+
+def _fake_ubus_post(url, body, timeout):
+    method = json.loads(body)["params"][2]
     if method == "login":
         payload = {"jsonrpc": "2.0", "id": 1, "result": [0, {"ubus_rpc_session": "tok"}]}
     else:
@@ -33,7 +39,7 @@ def _fake_ubus_urlopen(request, timeout=None):
             "id": 1,
             "result": [0, {"code": 0, "stdout": "bss[0]=wlan0\nnum_sta[0]=12\n"}],
         }
-    return _FakeResponse(json.dumps(payload).encode())
+    return json.dumps(payload).encode()
 
 
 def _collector_answer(building_names):
@@ -55,15 +61,12 @@ def _collector_answer(building_names):
 
 
 def _make_fake_urlopen(posted, building_names=("b1",)):
-    """Answers the router list, the ubus fake, and records every tick POST -- lets one test
-    drive the whole pipeline (sync -> poll -> tick -> post) for real."""
+    """Answers the router list and records every tick POST -- lets one test drive the whole
+    pipeline (sync -> poll -> tick -> post) for real."""
 
     def fake(request, timeout=None):
         if request.get_method() == "GET":
             return _FakeResponse(json.dumps(_collector_answer(building_names)).encode())
-        body = json.loads(request.data)
-        if isinstance(body, dict) and body.get("method") == "call":
-            return _fake_ubus_urlopen(request, timeout)
         posted.append(request)
         return _FakeResponse(b"")
 
@@ -147,8 +150,6 @@ def test_main_survives_a_rejected_tick_and_still_posts_every_other_building(
         if request.get_method() == "GET":
             return _FakeResponse(json.dumps(_collector_answer(("b1", "b2"))).encode())
         body = json.loads(request.data)
-        if isinstance(body, dict) and body.get("method") == "call":
-            return _fake_ubus_urlopen(request, timeout)
         if body["buildingId"] == "b1":
             raise urllib.error.HTTPError(
                 request.full_url, 400, "Bad Request", email.message.Message(), None
@@ -193,14 +194,14 @@ def test_main_reports_a_building_whose_routers_do_not_answer_as_unheard(tmp_path
     def fake(request, timeout=None):
         if request.get_method() == "GET":
             return _FakeResponse(json.dumps(_collector_answer(("b1",))).encode())
-        if json.loads(request.data).get("method") == "call":
-            raise urllib.error.HTTPError(
-                request.full_url, 404, "Not Found", email.message.Message(), None
-            )
         posted.append(json.loads(request.data))
         return _FakeResponse(b"")
 
+    def no_answer(url, body, timeout):
+        raise ConnectionRefusedError("refused")
+
     monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("app.ubus._post", no_answer)
     _telemetry(monkeypatch)
 
     exit_code = main(["--config", _write_config(tmp_path), "--once"])

@@ -3,6 +3,8 @@ from __future__ import annotations
 import enum
 import http.client
 import json
+import socket
+import threading
 import urllib.request
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -18,6 +20,7 @@ class CountSource(Protocol):
 
 HOSTAPD_CLI = "/usr/sbin/hostapd_cli"
 NULL_SESSION: str = "0" * 32
+MAX_ANSWER_BYTES = 64 * 1024
 
 
 class UbusState(enum.Enum):
@@ -45,6 +48,22 @@ class UbusStatusError(UbusError):
         self.status = status
 
 
+def _post(url: str, body: bytes, timeout: float) -> bytes:
+    request = urllib.request.Request(url)  # noqa: S310
+    kind = http.client.HTTPSConnection if request.type == "https" else http.client.HTTPConnection
+    connection = kind(request.host, timeout=timeout)
+    connection.connect()
+    # the socket's own timeout starts again at every byte, so a slow answer never reaches it
+    timer = threading.Timer(timeout, connection.sock.shutdown, [socket.SHUT_RDWR])
+    timer.start()
+    try:
+        connection.request("POST", request.selector, body, {"content-type": "application/json"})
+        return connection.getresponse().read(MAX_ANSWER_BYTES)
+    finally:
+        timer.cancel()
+        connection.close()
+
+
 def _rpc(url: str, timeout: int, params: list[Any]) -> dict[str, Any]:
     """POST one ubus call, return its payload dict, raise on any failure.
 
@@ -53,14 +72,7 @@ def _rpc(url: str, timeout: int, params: list[Any]) -> dict[str, Any]:
     """
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "call", "params": params}).encode()
     try:
-        request = urllib.request.Request(  # noqa: S310
-            url,
-            data=body,
-            headers={"content-type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            parsed = json.loads(response.read())
+        parsed = json.loads(_post(url, body, timeout))
     except (OSError, http.client.HTTPException, ValueError) as error:
         raise UbusError(f"{url} unreachable: {error}") from error
     if not isinstance(parsed, dict):
