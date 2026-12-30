@@ -1,7 +1,7 @@
 [tools]
 node = "26"
 python = "3.14.8"
-rust = "1.100.1"
+rust = "1.101.0"
 go = "1.27.5"
 "github:moonrepo/moon" = "2.6.10"
 uv = "0.14.0"
