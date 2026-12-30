@@ -132,7 +132,7 @@ fn unique(prefix: &str) -> String {
     )
 }
 
-async fn next_notification() -> tokio::task::JoinHandle<Option<Value>> {
+async fn next_notification(building: String) -> tokio::task::JoinHandle<Option<Value>> {
     let mut pubsub = redis::Client::open(redis_url())
         .unwrap()
         .get_async_pubsub()
@@ -141,11 +141,19 @@ async fn next_notification() -> tokio::task::JoinHandle<Option<Value>> {
     pubsub.subscribe(NOTIFICATIONS_CHANNEL).await.unwrap();
 
     tokio::spawn(async move {
-        let message = tokio::time::timeout(Duration::from_secs(30), pubsub.on_message().next())
-            .await
-            .ok()
-            .flatten()?;
-        serde_json::from_str(&message.get_payload::<String>().ok()?).ok()
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut messages = pubsub.on_message();
+            loop {
+                let payload = messages.next().await?.get_payload::<String>().ok()?;
+                // the other tests publish on this channel too
+                if payload.contains(&building) {
+                    return serde_json::from_str(&payload).ok();
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten()
     })
 }
 
@@ -158,7 +166,7 @@ async fn a_breach_produced_while_nobody_listens_is_still_delivered_on_return() {
 
     produce(breach(&building)).await;
 
-    let observer = next_notification().await;
+    let observer = next_notification(building.clone()).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     let listener = tokio::spawn(alert_listener::listen(brokers(), alerts.clone()));
