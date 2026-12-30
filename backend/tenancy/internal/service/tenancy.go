@@ -21,6 +21,7 @@ var (
 	ErrLastAdminCannotLeave = errors.New("cannot remove the last admin of the domain")
 	ErrMemberOutranksActor  = errors.New("member holds a higher role than you")
 	ErrUnknownRole          = errors.New("unknown role")
+	ErrUnknownJoinPolicy    = errors.New("unknown join policy")
 	ErrRoleNotGrantable     = errors.New("role is above what this route may grant")
 )
 
@@ -56,8 +57,13 @@ func (s *Service) CreateDomain(ctx context.Context, in CreateDomainInput) (store
 		return store.Domain{}, err
 	}
 
+	policy, err := joinPolicyOrDefault(in.JoinPolicy, false)
+	if err != nil {
+		return store.Domain{}, err
+	}
+
 	domain, err := s.store.CreateDomain(ctx, store.Domain{
-		Name: in.Name, DisplayName: in.DisplayName, JoinPolicy: joinPolicyOrDefault(in.JoinPolicy, false),
+		Name: in.Name, DisplayName: in.DisplayName, JoinPolicy: policy,
 	})
 	// a concurrent create won the race: answer 409, which provisioner counts as done
 	if errors.Is(err, store.ErrAlreadyExists) {
@@ -75,10 +81,15 @@ type CreateOwnDomainInput struct {
 }
 
 func (s *Service) CreateOwnDomain(ctx context.Context, in CreateOwnDomainInput) (store.Domain, error) {
+	policy, err := joinPolicyOrDefault(in.JoinPolicy, in.IsPublic)
+	if err != nil {
+		return store.Domain{}, err
+	}
+
 	domain := store.Domain{
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
-		JoinPolicy:  joinPolicyOrDefault(in.JoinPolicy, in.IsPublic),
+		JoinPolicy:  policy,
 		IsPublic:    in.IsPublic,
 	}
 	creator := store.Membership{AccountID: in.AccountID, Role: "business_admin", JoinedVia: "local"}
@@ -104,11 +115,15 @@ func (s *Service) CreateSubdomain(ctx context.Context, in CreateSubdomainInput) 
 	if err != nil {
 		return store.Domain{}, err
 	}
+	policy, err := joinPolicyOrDefault(in.JoinPolicy, in.IsPublic)
+	if err != nil {
+		return store.Domain{}, err
+	}
 
 	d, err := s.store.CreateDomain(ctx, store.Domain{
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
-		JoinPolicy:  joinPolicyOrDefault(in.JoinPolicy, in.IsPublic),
+		JoinPolicy:  policy,
 		ParentID:    parent.ID,
 		IsPublic:    in.IsPublic,
 	})
@@ -119,14 +134,17 @@ func (s *Service) CreateSubdomain(ctx context.Context, in CreateSubdomainInput) 
 }
 
 // a public domain nobody can join would list a dead end, so public opens by default
-func joinPolicyOrDefault(policy string, isPublic bool) string {
-	switch {
-	case policy != "":
-		return policy
-	case isPublic:
-		return "open-via-idp"
+func joinPolicyOrDefault(policy string, isPublic bool) (string, error) {
+	switch policy {
+	case "open-via-idp", "company-login", "invite-only":
+		return policy, nil
+	case "":
+		if isPublic {
+			return "open-via-idp", nil
+		}
+		return "invite-only", nil
 	default:
-		return "invite-only"
+		return "", ErrUnknownJoinPolicy
 	}
 }
 
