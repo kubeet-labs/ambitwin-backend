@@ -1,18 +1,59 @@
-use crate::kernel::ports::ThresholdStore;
+use crate::kernel::ports::{BuildingStore, ThresholdStore};
 use crate::kernel::registry::PluginRegistry;
 use crate::types::error::DomainError;
-use crate::types::threshold::{Bounds, TemperatureLimits};
-use std::collections::BTreeMap;
+use crate::types::threshold::{self, Bounds, Limit, TemperatureLimits};
+use anyhow::Context;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct Thresholds {
     pub registry: Arc<PluginRegistry>,
     pub store: Arc<dyn ThresholdStore>,
+    pub buildings: Arc<dyn BuildingStore>,
 }
 
 impl Thresholds {
-    pub(crate) fn check(&self, metric: &str, patch: &Bounds) -> Result<(), DomainError> {
+    /// Refuses a set of patches that names an unknown end, or leaves a `min` above its `max`.
+    pub(crate) async fn check(
+        &self,
+        building_id: &str,
+        patches: &[Limit],
+    ) -> Result<(), DomainError> {
+        for patch in patches {
+            self.check_ends(&patch.metric, &patch.bounds)?;
+        }
+
+        let metrics: Vec<&str> = patches.iter().map(|p| p.metric.as_str()).collect();
+        let mut limits: BTreeMap<(&str, Option<&str>), Bounds> = BTreeMap::new();
+        let stored = self.store.stored(building_id, &metrics).await?;
+        for limit in stored.iter().chain(patches) {
+            limits
+                .entry((&limit.metric, limit.room_id.as_deref()))
+                .or_default()
+                .extend(limit.bounds.clone());
+        }
+
+        let patched: HashSet<(&str, Option<&str>)> = patches
+            .iter()
+            .map(|p| (p.metric.as_str(), p.room_id.as_deref()))
+            .collect();
+        for ((metric, room_id), bounds) in &limits {
+            // a room already wrong must not block edits elsewhere
+            let touched =
+                patched.contains(&(*metric, None)) || patched.contains(&(*metric, *room_id));
+            let held_to = threshold::resolve(Some(bounds), limits.get(&(*metric, None)));
+            if touched && held_to.as_ref().is_some_and(threshold::is_inverted) {
+                let place = room_id.map_or("the building".to_owned(), |id| format!("room {id}"));
+                return Err(DomainError::Validation(format!(
+                    "{metric}: min is above max in {place}."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_ends(&self, metric: &str, patch: &Bounds) -> Result<(), DomainError> {
         let plugin = self.registry.require(metric)?;
         for (key, value) in patch {
             if !plugin.descriptor.limit.has(key) {
@@ -46,34 +87,56 @@ impl Thresholds {
         room_id: Option<&str>,
         patch: &Bounds,
     ) -> Result<Bounds, DomainError> {
-        self.check(metric, patch)?;
-        Ok(self
-            .store
-            .upsert(building_id, room_id, metric, patch)
-            .await?)
+        let patch = Limit {
+            room_id: room_id.map(str::to_owned),
+            metric: metric.to_owned(),
+            bounds: patch.clone(),
+        };
+        let stored = self.save(building_id, &[patch]).await?;
+        let limit = stored.into_iter().next().context("no limit was stored")?;
+        Ok(limit.bounds)
     }
 
-    /// Checks every patch before writing any, so one bad end rejects the set.
+    /// Stores every room's patch, or none of them.
     pub async fn update_rooms(
         &self,
         metric: &str,
         building_id: &str,
         patches: &BTreeMap<String, Bounds>,
     ) -> Result<BTreeMap<String, Bounds>, DomainError> {
-        for patch in patches.values() {
-            self.check(metric, patch)?;
-        }
+        let patches: Vec<Limit> = patches
+            .iter()
+            .map(|(room_id, bounds)| Limit {
+                room_id: Some(room_id.clone()),
+                metric: metric.to_owned(),
+                bounds: bounds.clone(),
+            })
+            .collect();
+        let stored = self.save(building_id, &patches).await?;
+        Ok(stored
+            .into_iter()
+            .filter_map(|limit| Some((limit.room_id?, limit.bounds)))
+            .collect())
+    }
 
-        let mut stored = BTreeMap::new();
-        for (room_id, patch) in patches {
-            stored.insert(
-                room_id.clone(),
-                self.store
-                    .upsert(building_id, Some(room_id), metric, patch)
-                    .await?,
-            );
+    async fn save(&self, building_id: &str, patches: &[Limit]) -> Result<Vec<Limit>, DomainError> {
+        // shortcut: read, then write. Two edits at the same instant can still leave a min above
+        // its max; lock the building's rows if that ever happens.
+        self.check(building_id, patches).await?;
+        self.require_rooms(building_id, patches).await?;
+        Ok(self.store.merge(building_id, patches).await?)
+    }
+
+    async fn require_rooms(&self, building_id: &str, patches: &[Limit]) -> Result<(), DomainError> {
+        let building = self.buildings.names_of(building_id).await?;
+        let rooms = building.map(|b| b.rooms).unwrap_or_default();
+        let mut named = patches.iter().filter_map(|p| p.room_id.as_ref());
+        match named.find(|id| !rooms.contains_key(*id)) {
+            Some(id) => Err(DomainError::NotFound(format!(
+                "room {id} is not in building {building_id}."
+            ))),
+            None => Ok(()),
         }
-        Ok(stored)
     }
 
     pub async fn temperature_limits(
@@ -87,7 +150,8 @@ impl Thresholds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::fakes::{FakeThresholds, fake_metric, row};
+    use crate::kernel::fakes::{FakeBuildings, FakeThresholds, fake_metric, row};
+    use crate::types::building::{RegisteredBuilding, Room};
     use serde_json::json;
 
     struct Harness {
@@ -101,6 +165,17 @@ mod tests {
         let thresholds = Thresholds {
             registry,
             store: store.clone() as Arc<dyn ThresholdStore>,
+            buildings: Arc::new(FakeBuildings {
+                upserted: std::sync::Mutex::new(vec![RegisteredBuilding {
+                    id: "b1".to_owned(),
+                    name: "HQ".to_owned(),
+                    rooms: vec![Room {
+                        id: "r1".to_owned(),
+                        name: "Lobby".to_owned(),
+                    }],
+                }]),
+                refuse: false,
+            }),
         };
         Harness { store, thresholds }
     }
@@ -188,6 +263,21 @@ mod tests {
             .unwrap();
         assert_eq!(stored["max"], 25.0);
         assert_eq!(stored["min"], 18.0);
+    }
+
+    // r9 was stored before a min above the max was refused
+    #[tokio::test]
+    async fn a_room_already_wrong_does_not_block_the_other_rooms() {
+        let wrong = json!({ "min": 30.0, "max": 10.0 });
+        let h = harness(FakeThresholds::with(vec![row(
+            "b1",
+            Some("r9"),
+            "fake",
+            wrong,
+        )]));
+        let patch = bounds(json!({ "max": 24.0 }));
+        let edited = h.thresholds.update("fake", "b1", Some("r1"), &patch).await;
+        assert_eq!(edited.unwrap()["max"], 24.0);
     }
 
     #[tokio::test]

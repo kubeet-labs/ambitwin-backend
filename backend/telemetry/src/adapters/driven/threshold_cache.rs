@@ -1,7 +1,8 @@
 use crate::kernel::ports::ThresholdStore;
-use crate::types::threshold::{Bounds, TemperatureLimits};
+use crate::types::threshold::{Bounds, Limit, TemperatureLimits};
 use async_trait::async_trait;
 use dashmap::DashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -49,7 +50,7 @@ impl CachedThresholds {
         self.resolved.insert(key, (Instant::now(), bounds));
     }
 
-    /// A building row is every room's fallback, so any upsert drops the whole building+metric set.
+    /// A building row is every room's fallback, so any write drops the whole building+metric set.
     fn invalidate(&self, building_id: &str, metric: &str) {
         self.resolved.retain(|(building, cached_metric, _), _| {
             building != building_id || cached_metric != metric
@@ -108,15 +109,16 @@ impl ThresholdStore for CachedThresholds {
         self.inner.building_bounds(building_id, metric).await
     }
 
-    async fn upsert(
-        &self,
-        building_id: &str,
-        room_id: Option<&str>,
-        metric: &str,
-        patch: &Bounds,
-    ) -> anyhow::Result<Bounds> {
-        let merged = self.inner.upsert(building_id, room_id, metric, patch).await;
-        self.invalidate(building_id, metric);
+    async fn stored(&self, building_id: &str, metrics: &[&str]) -> anyhow::Result<Vec<Limit>> {
+        self.inner.stored(building_id, metrics).await
+    }
+
+    async fn merge(&self, building_id: &str, patches: &[Limit]) -> anyhow::Result<Vec<Limit>> {
+        let merged = self.inner.merge(building_id, patches).await;
+        let metrics: HashSet<&str> = patches.iter().map(|p| p.metric.as_str()).collect();
+        for metric in metrics {
+            self.invalidate(building_id, metric);
+        }
         merged
     }
 
@@ -138,7 +140,6 @@ mod tests {
     struct CountingStore {
         calls: AtomicUsize,
         resolves: AtomicUsize,
-        upserts: AtomicUsize,
     }
 
     impl CountingStore {
@@ -153,6 +154,14 @@ mod tests {
 
     fn bounds(max: f64) -> Bounds {
         json!({ "max": max }).as_object().cloned().unwrap()
+    }
+
+    fn temperature(room_id: Option<&str>) -> Limit {
+        Limit {
+            room_id: room_id.map(str::to_owned),
+            metric: "temperature".to_owned(),
+            bounds: bounds(30.0),
+        }
     }
 
     #[async_trait]
@@ -171,15 +180,12 @@ mod tests {
             Ok(None)
         }
 
-        async fn upsert(
-            &self,
-            _: &str,
-            _: Option<&str>,
-            _: &str,
-            patch: &Bounds,
-        ) -> anyhow::Result<Bounds> {
-            self.upserts.fetch_add(1, Ordering::SeqCst);
-            Ok(patch.clone())
+        async fn stored(&self, _: &str, _: &[&str]) -> anyhow::Result<Vec<Limit>> {
+            Ok(Vec::new())
+        }
+
+        async fn merge(&self, _: &str, patches: &[Limit]) -> anyhow::Result<Vec<Limit>> {
+            Ok(patches.to_vec())
         }
 
         async fn temperature_limits(&self, _: &str) -> anyhow::Result<Option<TemperatureLimits>> {
@@ -263,17 +269,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_upsert_invalidates_every_room_of_that_building_and_metric() {
+    async fn a_write_invalidates_every_room_of_that_building_and_metric() {
         let (cache, inner) = cache(MAX_ENTRIES);
         resolve(&cache, "b1", "temperature", "r1").await;
         resolve(&cache, "b1", "temperature", "r2").await;
         assert_eq!(inner.resolve_count(), 2);
 
         // Building-level write: no room named, yet both rooms must re-resolve.
-        cache
-            .upsert("b1", None, "temperature", &bounds(30.0))
-            .await
-            .unwrap();
+        cache.merge("b1", &[temperature(None)]).await.unwrap();
 
         resolve(&cache, "b1", "temperature", "r1").await;
         resolve(&cache, "b1", "temperature", "r2").await;
@@ -281,16 +284,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_upsert_leaves_other_buildings_and_metrics_cached() {
+    async fn a_write_leaves_other_buildings_and_metrics_cached() {
         let (cache, inner) = cache(MAX_ENTRIES);
         resolve(&cache, "b1", "temperature", "r1").await;
         resolve(&cache, "b2", "temperature", "r1").await;
         resolve(&cache, "b1", "people_count", "r1").await;
 
-        cache
-            .upsert("b1", Some("r1"), "temperature", &bounds(30.0))
-            .await
-            .unwrap();
+        cache.merge("b1", &[temperature(Some("r1"))]).await.unwrap();
 
         resolve(&cache, "b2", "temperature", "r1").await;
         resolve(&cache, "b1", "people_count", "r1").await;

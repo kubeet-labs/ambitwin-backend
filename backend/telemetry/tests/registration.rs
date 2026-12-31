@@ -85,7 +85,8 @@ fn registration(pool: sqlx::PgPool, events: Arc<dyn RegistrationEvents>) -> Arc<
         buildings: Arc::new(PgBuildings::new(pool.clone())) as Arc<dyn BuildingStore>,
         thresholds: Thresholds {
             registry: Arc::new(PluginRegistry::new(plugins::all()).unwrap()),
-            store: Arc::new(PgThresholds::new(pool)),
+            store: Arc::new(PgThresholds::new(pool.clone())),
+            buildings: Arc::new(PgBuildings::new(pool)),
         },
         events,
     })

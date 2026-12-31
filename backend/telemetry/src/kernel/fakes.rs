@@ -14,7 +14,7 @@ use crate::types::query::Bucket;
 use crate::types::reading::{ConnectedTotal, Reading};
 use crate::types::sensor::{Command, Sensor, SensorChanges};
 use crate::types::simulation::SimulatedSensor;
-use crate::types::threshold::{self, Bounds, RoomTemperatureLimit, TemperatureLimits};
+use crate::types::threshold::{self, Bounds, Limit, RoomTemperatureLimit, TemperatureLimits};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -40,6 +40,7 @@ pub fn fake_thresholds(store: Arc<FakeThresholds>) -> Thresholds {
             PluginRegistry::new(vec![fake_metric("fake"), fake_metric("temperature")]).unwrap(),
         ),
         store,
+        buildings: Arc::new(FakeBuildings::default()),
     }
 }
 
@@ -293,35 +294,50 @@ impl ThresholdStore for FakeThresholds {
         Ok(self.find(building_id, None, metric))
     }
 
-    async fn upsert(
-        &self,
-        building_id: &str,
-        room_id: Option<&str>,
-        metric: &str,
-        patch: &Bounds,
-    ) -> anyhow::Result<Bounds> {
+    async fn stored(&self, building_id: &str, metrics: &[&str]) -> anyhow::Result<Vec<Limit>> {
+        if self.refuse {
+            anyhow::bail!("thresholds refused");
+        }
+        Ok(self
+            .rows
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.building_id == building_id && metrics.contains(&r.metric.as_str()))
+            .map(|r| Limit {
+                room_id: r.room_id.clone(),
+                metric: r.metric.clone(),
+                bounds: r.bounds.clone(),
+            })
+            .collect())
+    }
+
+    async fn merge(&self, building_id: &str, patches: &[Limit]) -> anyhow::Result<Vec<Limit>> {
         if self.refuse {
             anyhow::bail!("thresholds refused");
         }
         let mut rows = self.rows.lock().unwrap();
-        let existing = rows.iter_mut().find(|r| {
-            r.building_id == building_id && r.room_id.as_deref() == room_id && r.metric == metric
-        });
-        match existing {
-            Some(existing) => {
-                existing.bounds.extend(patch.clone());
-                Ok(existing.bounds.clone())
-            }
-            None => {
-                rows.push(ThresholdRow {
+        let mut merged = patches.to_vec();
+        for limit in &mut merged {
+            let existing = rows.iter_mut().find(|r| {
+                r.building_id == building_id
+                    && r.room_id == limit.room_id
+                    && r.metric == limit.metric
+            });
+            match existing {
+                Some(existing) => {
+                    existing.bounds.extend(limit.bounds.clone());
+                    limit.bounds = existing.bounds.clone();
+                }
+                None => rows.push(ThresholdRow {
                     building_id: building_id.to_owned(),
-                    room_id: room_id.map(str::to_owned),
-                    metric: metric.to_owned(),
-                    bounds: patch.clone(),
-                });
-                Ok(patch.clone())
+                    room_id: limit.room_id.clone(),
+                    metric: limit.metric.clone(),
+                    bounds: limit.bounds.clone(),
+                }),
             }
         }
+        Ok(merged)
     }
 
     async fn temperature_limits(

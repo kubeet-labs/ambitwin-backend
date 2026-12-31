@@ -2,6 +2,7 @@ use crate::kernel::ports::{BuildingStore, DeviceKeyStore};
 use crate::types::building::{BuildingNames, RegisteredBuilding};
 use async_trait::async_trait;
 use sqlx::PgPool;
+use std::collections::BTreeMap;
 
 pub struct PgBuildings {
     pool: PgPool,
@@ -27,24 +28,29 @@ impl BuildingStore for PgBuildings {
         .execute(&mut *transaction)
         .await?;
 
-        let room_ids: Vec<String> = building.rooms.iter().map(|room| room.id.clone()).collect();
+        // one row per id: a repeated one would fail the whole insert
+        let rooms: BTreeMap<&str, &str> = building
+            .rooms
+            .iter()
+            .map(|room| (room.id.as_str(), room.name.as_str()))
+            .collect();
+        let (room_ids, names): (Vec<&str>, Vec<&str>) = rooms.into_iter().unzip();
         sqlx::query("delete from building_rooms where building_id = $1 and room_id <> all($2)")
             .bind(&building.id)
             .bind(&room_ids)
             .execute(&mut *transaction)
             .await?;
 
-        for room in &building.rooms {
-            sqlx::query(
-                "insert into building_rooms (building_id, room_id, name) values ($1, $2, $3)
-                 on conflict (building_id, room_id) do update set name = excluded.name",
-            )
-            .bind(&building.id)
-            .bind(&room.id)
-            .bind(&room.name)
-            .execute(&mut *transaction)
-            .await?;
-        }
+        sqlx::query(
+            "insert into building_rooms (building_id, room_id, name)
+             select $1, room_id, name from unnest($2::text[], $3::text[]) as room (room_id, name)
+             on conflict (building_id, room_id) do update set name = excluded.name",
+        )
+        .bind(&building.id)
+        .bind(&room_ids)
+        .bind(&names)
+        .execute(&mut *transaction)
+        .await?;
 
         transaction.commit().await?;
         Ok(())

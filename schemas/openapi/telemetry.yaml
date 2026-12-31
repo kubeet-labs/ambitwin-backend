@@ -914,7 +914,8 @@ paths:
       description: >
         Merged into the stored limit: an end not sent keeps its value. An end
         the metric does not declare is a 400, such as `maxTemp: not an end of
-        temperature's limit.`
+        temperature's limit.` So is a `min` above the `max`, for the building or
+        for a room that takes its other end from it.
       tags: [Thresholds]
       requestBody:
         required: true
@@ -926,7 +927,7 @@ paths:
         "200":
           description: Updated limit
         "400":
-          description: An end the metric does not declare, or a non-numeric value
+          description: An end the metric does not declare, a non-numeric value, or a `min` above the `max`
         "404":
           description: Unknown sensor type
 
@@ -934,11 +935,9 @@ paths:
     patch:
       summary: Update a metric's thresholds for many rooms at once
       description: >
-        Every room in one request. Registering a building sets one threshold per
-        room, and as one request per room that was both the bulk of the round
-        trips and a way to end up half applied. Every patch is validated before
-        any is written, so a single bad end rejects the whole batch and stores
-        nothing. An empty object is accepted and changes nothing.
+        Every room in one request, stored all or nothing: one bad end, one unknown
+        room or a database error stores none of them. An empty object is accepted
+        and changes nothing.
       tags: [Thresholds]
       parameters:
         - $ref: "#/components/parameters/SensorType"
@@ -958,11 +957,11 @@ paths:
         "200":
           description: The stored thresholds, keyed by room id
         "400":
-          description: An end the metric does not declare, or a non-numeric value
+          description: An end the metric does not declare, a non-numeric value, or a `min` above the `max`
         "403":
           description: No edit rights on the building
         "404":
-          description: Unknown sensor type
+          description: Unknown sensor type, or a room the building does not have
 
   /thresholds/{sensorType}/buildings/{buildingId}/rooms/{roomId}:
     patch:
@@ -985,9 +984,9 @@ paths:
         "200":
           description: Updated room limit
         "400":
-          description: An end the metric does not declare, or a non-numeric value
+          description: An end the metric does not declare, a non-numeric value, or a `min` above the `max`
         "404":
-          description: Unknown sensor type
+          description: Unknown sensor type, or a room the building does not have
 
   /health:
     get:
