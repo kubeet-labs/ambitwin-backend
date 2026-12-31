@@ -217,22 +217,6 @@ paths:
         '401': { $ref: 'error.yaml#/components/responses/Unauthorized' }
         '403': { $ref: 'error.yaml#/components/responses/Forbidden' }
 
-  /preferences/{account_name}:
-    get:
-      tags: [Preferences]
-      summary: Read the caller's switches (old path)
-      deprecated: true
-      description: Same as `GET /preferences`. `account_name` is ignored; the account always comes from the claims.
-      parameters:
-        - in: path
-          name: account_name
-          required: true
-          schema: { type: string }
-      responses:
-        '200':
-          description: Same body as `GET /preferences`.
-        '401': { $ref: 'error.yaml#/components/responses/Unauthorized' }
-
   /health:
     get:
       tags: [Observability]

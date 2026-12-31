@@ -370,19 +370,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reading_preferences_ignores_the_account_name_in_the_url() {
-        let harness = harness();
-        let mut body = valid_subscription();
-        body["domainName"] = serde_json::json!("eng");
-        call(&harness.state, post("/subscribe", Some("ada"), body)).await;
-
-        let (status, body) = call(&harness.state, get("/preferences/mallory", Some("ada"))).await;
-
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["accountPreferences"][0]["accountName"], "Ada Lovelace");
-    }
-
-    #[tokio::test]
     async fn the_served_reply_is_the_fixture() {
         let harness = harness();
         let switch =

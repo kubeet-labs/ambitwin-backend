@@ -21,7 +21,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/public-key", get(public_key))
         .route("/subscribe", post(subscribe))
         .route("/preferences", get(get_preferences).post(update_preference))
-        .route("/preferences/{account_name}", get(get_preferences))
         .layer(axum::middleware::from_fn(adapters::metrics::track_metrics))
         .with_state(state)
 }
