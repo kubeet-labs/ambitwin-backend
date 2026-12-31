@@ -94,6 +94,7 @@ impl AppState {
         let thresholds = Thresholds {
             registry: registry.clone(),
             store: thresholds,
+            buildings: buildings.clone(),
         };
         Self {
             observations: Observations {

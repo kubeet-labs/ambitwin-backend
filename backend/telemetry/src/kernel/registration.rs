@@ -3,7 +3,7 @@ use crate::kernel::thresholds::Thresholds;
 use crate::types::building::{RegisteredBuilding, Room};
 use crate::types::error::DomainError;
 use crate::types::plugin::MAX;
-use crate::types::threshold::Bounds;
+use crate::types::threshold::Limit;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -35,10 +35,15 @@ impl Registration {
                 "name, rooms: must not contain a NUL character.".to_owned(),
             ));
         }
-        let limits = limit_rows(request.thresholds);
-        for (_, metric, bounds) in &limits {
-            self.thresholds.check(metric, bounds)?;
+        let mut thresholds = request.thresholds;
+        if let Some(max_temperature) = request.max_temperature {
+            let ends = thresholds.building.entry("temperature".to_owned());
+            ends.or_default()
+                .entry(MAX.to_owned())
+                .or_insert(max_temperature);
         }
+        let limits = limit_rows(thresholds);
+        self.thresholds.check(building_id, &limits).await?;
 
         self.buildings
             .upsert(&RegisteredBuilding {
@@ -55,21 +60,7 @@ impl Registration {
             })
             .await?;
 
-        if let Some(max_temperature) = request.max_temperature {
-            let mut patch = Bounds::new();
-            patch.insert(MAX.to_owned(), max_temperature.into());
-            self.thresholds
-                .store
-                .upsert(building_id, None, "temperature", &patch)
-                .await?;
-        }
-        for (room_id, metric, bounds) in &limits {
-            self.thresholds
-                .store
-                .upsert(building_id, room_id.as_deref(), metric, bounds)
-                .await?;
-        }
-
+        self.thresholds.store.merge(building_id, &limits).await?;
         Ok(())
     }
 
@@ -92,7 +83,7 @@ impl Registration {
 }
 
 /// One row per limited metric; no room id means the building's own limit.
-fn limit_rows(thresholds: StartingThresholds) -> Vec<(Option<String>, String, Bounds)> {
+fn limit_rows(thresholds: StartingThresholds) -> Vec<Limit> {
     std::iter::once((None, thresholds.building))
         .chain(
             thresholds
@@ -106,7 +97,11 @@ fn limit_rows(thresholds: StartingThresholds) -> Vec<(Option<String>, String, Bo
                     .into_iter()
                     .map(|(end, value)| (end, value.into()))
                     .collect();
-                (room_id.clone(), metric, bounds)
+                Limit {
+                    room_id: room_id.clone(),
+                    metric,
+                    bounds,
+                }
             })
         })
         .collect()
@@ -228,6 +223,7 @@ mod tests {
         let good = json!({ "temperature": { "max": 27 } });
         for thresholds in [
             json!({ "building": { "temperature": { "max": 27 }, "unknown": { "max": 1 } } }),
+            json!({ "building": good, "rooms": { "r1": { "temperature": { "min": 28 } } } }),
             json!({ "building": good, "rooms": { "r1": { "temperature": { "middle": 1 } } } }),
             json!({ "building": good, "rooms": { "r1": { "temperature": { "max": "hot" } } } }),
             json!({ "building": good, "rooms": { "r1\0": { "temperature": { "max": 1 } } } }),

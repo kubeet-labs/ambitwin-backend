@@ -1,8 +1,9 @@
 use crate::kernel::ports::ThresholdStore;
 use crate::types::threshold;
-use crate::types::threshold::{Bounds, RoomTemperatureLimit, TemperatureLimits};
+use crate::types::threshold::{Bounds, Limit, RoomTemperatureLimit, TemperatureLimits};
 use async_trait::async_trait;
 use serde_json::Value;
+use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 
@@ -18,6 +19,16 @@ impl PgThresholds {
 
 fn as_bounds(value: Value) -> Bounds {
     value.as_object().cloned().unwrap_or_default()
+}
+
+fn as_limits(rows: &[PgRow]) -> Vec<Limit> {
+    rows.iter()
+        .map(|row| Limit {
+            room_id: row.get("room_id"),
+            metric: row.get("metric"),
+            bounds: as_bounds(row.get("bounds")),
+        })
+        .collect()
 }
 
 #[async_trait]
@@ -79,28 +90,45 @@ impl ThresholdStore for PgThresholds {
         Ok(row.map(as_bounds))
     }
 
-    async fn upsert(
-        &self,
-        building_id: &str,
-        room_id: Option<&str>,
-        metric: &str,
-        patch: &Bounds,
-    ) -> anyhow::Result<Bounds> {
-        let merged: Value = sqlx::query_scalar(
+    async fn stored(&self, building_id: &str, metrics: &[&str]) -> anyhow::Result<Vec<Limit>> {
+        let rows = sqlx::query(
+            "select room_id, metric, bounds from thresholds
+             where building_id = $1 and metric = any($2)",
+        )
+        .bind(building_id)
+        .bind(metrics)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(as_limits(&rows))
+    }
+
+    async fn merge(&self, building_id: &str, patches: &[Limit]) -> anyhow::Result<Vec<Limit>> {
+        if patches.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let rooms: Vec<Option<&str>> = patches.iter().map(|p| p.room_id.as_deref()).collect();
+        let metrics: Vec<&str> = patches.iter().map(|p| p.metric.as_str()).collect();
+        let bounds: Vec<Value> = patches
+            .iter()
+            .map(|p| Value::Object(p.bounds.clone()))
+            .collect();
+        let rows = sqlx::query(
             "insert into thresholds (building_id, room_id, metric, bounds)
-             values ($1, $2, $3, $4)
+             select $1, room_id, metric, bounds
+             from unnest($2::text[], $3::text[], $4::jsonb[]) as patch (room_id, metric, bounds)
              on conflict (building_id, coalesce(room_id, ''), metric)
              do update set bounds = thresholds.bounds || excluded.bounds,
                            updated_at = now()
-             returning bounds",
+             returning room_id, metric, bounds",
         )
         .bind(building_id)
-        .bind(room_id)
-        .bind(metric)
-        .bind(Value::Object(patch.clone()))
-        .fetch_one(&self.pool)
+        .bind(rooms)
+        .bind(metrics)
+        .bind(bounds)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(as_bounds(merged))
+        Ok(as_limits(&rows))
     }
 
     async fn temperature_limits(

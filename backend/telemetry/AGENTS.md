@@ -82,9 +82,10 @@ a phone still listed by the router it left counts twice until that router drops 
 
 **Room thresholds are written as a batch.** `PATCH /thresholds/{sensorType}/buildings/{id}/rooms`
 takes `{roomId: {"max": n}}` and validates every entry before writing any, so one bad end rejects
-the set. The per-room route stays for single edits. This mirrors ingest: the operation that
-naturally arrives as a set is accepted as a set, all-or-nothing. The writes are still one upsert
-per room — `ThresholdStore` has no transactional bulk write, and a retry converges.
+the set. The per-room route stays for single edits. Every limit, a registration's included, is
+written by `ThresholdStore::merge`: one statement for the whole set, so all or nothing.
+A `min` above its `max` is refused, also when the other end comes from the building; so is a
+room the building does not have (`404`).
 
 **Sensors are written as a batch.** `POST /sensors/buildings/{id}` takes `{create, update,
 delete}`, validates every item before writing, returns `422` with per-item `{ref, field,

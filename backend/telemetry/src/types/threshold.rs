@@ -4,6 +4,14 @@ use serde_json::{Map, Value};
 /// A stored limit: `{"min"?: n, "max"?: n}`.
 pub type Bounds = Map<String, Value>;
 
+/// One metric's bounds for a room, or for the whole building when `room_id` is None.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Limit {
+    pub room_id: Option<String>,
+    pub metric: String,
+    pub bounds: Bounds,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Breach {
     pub direction: BoundDirection,
@@ -34,6 +42,12 @@ pub fn resolve(room: Option<&Bounds>, building: Option<&Bounds>) -> Option<Bound
             Some(merged)
         }
     }
+}
+
+/// Whether `min` is above `max`: every value would breach.
+pub fn is_inverted(bounds: &Bounds) -> bool {
+    let end = |key: &str| bounds.get(key).and_then(Value::as_f64);
+    matches!((end(MIN), end(MAX)), (Some(min), Some(max)) if min > max)
 }
 
 /// The end `value` crosses, if any; above `max` is checked before below `min`.

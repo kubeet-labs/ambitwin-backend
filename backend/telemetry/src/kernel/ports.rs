@@ -4,7 +4,7 @@ use crate::types::query::Bucket;
 use crate::types::reading::{ConnectedTotal, Reading};
 use crate::types::sensor::{Command, Sensor, SensorChanges};
 use crate::types::simulation::SimulatedSensor;
-use crate::types::threshold::{Bounds, TemperatureLimits};
+use crate::types::threshold::{Bounds, Limit, TemperatureLimits};
 use async_trait::async_trait;
 
 #[async_trait]
@@ -60,13 +60,12 @@ pub trait ThresholdStore: Send + Sync {
         metric: &str,
     ) -> anyhow::Result<Option<Bounds>>;
 
-    async fn upsert(
-        &self,
-        building_id: &str,
-        room_id: Option<&str>,
-        metric: &str,
-        patch: &Bounds,
-    ) -> anyhow::Result<Bounds>;
+    /// Every limit stored for these metrics, the building's own and its rooms'.
+    async fn stored(&self, building_id: &str, metrics: &[&str]) -> anyhow::Result<Vec<Limit>>;
+
+    /// Merges every patch into its stored limit, or none of them, and returns the merged limits.
+    /// A room and metric may appear only once.
+    async fn merge(&self, building_id: &str, patches: &[Limit]) -> anyhow::Result<Vec<Limit>>;
 
     async fn temperature_limits(
         &self,

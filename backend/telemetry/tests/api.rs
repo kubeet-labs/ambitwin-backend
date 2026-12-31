@@ -421,7 +421,7 @@ async fn the_twin_clone_put_populates_rooms_and_max_temperature() {
 
 #[tokio::test]
 async fn a_people_count_room_threshold_is_readable_back() {
-    let app = test_app(fresh_db("w1_api").await, vec!["eng"]).await;
+    let (app, _) = limits_app("w1_api").await;
 
     let (status, body) = app
         .send_json(
@@ -1387,7 +1387,7 @@ async fn a_reading_without_a_type_names_its_index() {
 
 #[tokio::test]
 async fn every_room_threshold_can_be_set_in_one_request() {
-    let app = test_app(fresh_db("bulkrooms").await, vec!["eng"]).await;
+    let (app, _) = limits_app("bulkrooms").await;
 
     let (status, body) = app
         .send_json(
@@ -1440,6 +1440,75 @@ async fn one_bad_room_rejects_the_whole_batch_and_writes_nothing() {
 
     let alerts = app.alerts.published.lock().unwrap();
     assert!(alerts.is_empty(), "a rejected batch must write nothing");
+}
+
+async fn limits_app(label: &str) -> (TestApp, sqlx::PgPool) {
+    let pool = fresh_db(label).await;
+    seed_building(&pool, "b1", &["r1", "r2"]).await;
+    (test_app(pool.clone(), vec!["eng"]).await, pool)
+}
+
+async fn patch_limits(app: &TestApp, path: &str, body: serde_json::Value) -> StatusCode {
+    let path = format!("/thresholds/temperature/buildings/b1{path}");
+    app.send_json("PATCH", &path, Some(&staff()), body).await.0
+}
+
+async fn stored_limits(pool: &sqlx::PgPool) -> i64 {
+    sqlx::query_scalar("select count(*) from thresholds")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_database_error_on_one_room_stores_no_room() {
+    let (app, pool) = limits_app("bulkhalf").await;
+    sqlx::query("alter table thresholds add check (room_id <> 'r2')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let body = json!({ "r1": { "max": 24 }, "r2": { "max": 25 } });
+    let status = patch_limits(&app, "/rooms", body).await;
+
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(stored_limits(&pool).await, 0);
+}
+
+#[tokio::test]
+async fn a_min_above_the_max_is_refused_wherever_the_other_end_is_stored() {
+    let (app, pool) = limits_app("inverted").await;
+    let upside_down = json!({ "min": 30, "max": 10 });
+    for path in ["", "/rooms/r1"] {
+        let status = patch_limits(&app, path, upside_down.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+    }
+    assert_eq!(stored_limits(&pool).await, 0);
+
+    let status = patch_limits(&app, "", json!({ "min": 18, "max": 27 })).await;
+    assert_eq!(status, StatusCode::OK);
+    // the room takes its min from the building
+    let status = patch_limits(&app, "/rooms", json!({ "r1": { "max": 15 } })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let status = patch_limits(&app, "/rooms/r1", json!({ "max": 20 })).await;
+    assert_eq!(status, StatusCode::OK);
+    // fine for the building, but r1 would be held to 22 to 20
+    let status = patch_limits(&app, "", json!({ "min": 22 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_limit_for_a_room_the_building_does_not_have_is_refused() {
+    let (app, pool) = limits_app("ghostroom").await;
+
+    let status = patch_limits(&app, "/rooms/ghost", json!({ "max": 24 })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let body = json!({ "r1": { "max": 24 }, "ghost": { "max": 24 } });
+    let status = patch_limits(&app, "/rooms", body).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    assert_eq!(stored_limits(&pool).await, 0);
 }
 
 #[tokio::test]

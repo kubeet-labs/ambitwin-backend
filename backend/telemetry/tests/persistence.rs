@@ -7,6 +7,7 @@ use telemetry::kernel::ports::{BuildingStore, ReadingStore, SensorStore, Thresho
 use telemetry::types::building::{RegisteredBuilding, Room};
 use telemetry::types::reading::{ConnectedTotal, Reading};
 use telemetry::types::sensor::{Sensor, SensorChanges, SensorUpdate};
+use telemetry::types::threshold::Limit;
 
 const HOUR_MS: i64 = 3_600_000;
 const BASE_MS: i64 = 1_700_000_000_000;
@@ -25,8 +26,12 @@ fn temperature(room: &str, ts_ms: i64, value: f64) -> Reading {
     reading("temperature", room, ts_ms, value)
 }
 
-fn bounds(value: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
-    value.as_object().cloned().unwrap()
+fn temperature_limit(room_id: Option<&str>, bounds: serde_json::Value) -> Limit {
+    Limit {
+        room_id: room_id.map(str::to_owned),
+        metric: "temperature".to_owned(),
+        bounds: bounds.as_object().cloned().unwrap(),
+    }
 }
 
 #[tokio::test]
@@ -188,15 +193,13 @@ async fn a_room_threshold_and_a_building_threshold_coexist_and_room_wins() {
     let thresholds = PgThresholds::new(pool);
 
     thresholds
-        .upsert("b1", None, "temperature", &bounds(json!({ "max": 25.0 })))
+        .merge("b1", &[temperature_limit(None, json!({ "max": 25.0 }))])
         .await
         .unwrap();
     thresholds
-        .upsert(
+        .merge(
             "b1",
-            Some("r1"),
-            "temperature",
-            &bounds(json!({ "max": 30.0 })),
+            &[temperature_limit(Some("r1"), json!({ "max": 30.0 }))],
         )
         .await
         .unwrap();
@@ -221,21 +224,21 @@ async fn a_room_threshold_and_a_building_threshold_coexist_and_room_wins() {
 }
 
 #[tokio::test]
-async fn upserting_the_same_threshold_twice_updates_rather_than_duplicates() {
-    let pool = fresh_db("upsert").await;
+async fn merging_the_same_threshold_twice_updates_rather_than_duplicates() {
+    let pool = fresh_db("merge").await;
     let thresholds = PgThresholds::new(pool.clone());
 
     thresholds
-        .upsert("b1", None, "temperature", &bounds(json!({ "max": 25.0 })))
+        .merge("b1", &[temperature_limit(None, json!({ "max": 25.0 }))])
         .await
         .unwrap();
     let merged = thresholds
-        .upsert("b1", None, "temperature", &bounds(json!({ "min": 18.0 })))
+        .merge("b1", &[temperature_limit(None, json!({ "min": 18.0 }))])
         .await
         .unwrap();
 
-    assert_eq!(merged["max"], 25.0);
-    assert_eq!(merged["min"], 18.0);
+    assert_eq!(merged[0].bounds["max"], 25.0);
+    assert_eq!(merged[0].bounds["min"], 18.0);
 
     let count: i64 = sqlx::query_scalar("select count(*) from thresholds")
         .fetch_one(&pool)
@@ -251,15 +254,13 @@ async fn temperature_limits_joins_rooms_and_bounds() {
     let thresholds = PgThresholds::new(pool);
 
     thresholds
-        .upsert("b1", None, "temperature", &bounds(json!({ "max": 25.0 })))
+        .merge("b1", &[temperature_limit(None, json!({ "max": 25.0 }))])
         .await
         .unwrap();
     thresholds
-        .upsert(
+        .merge(
             "b1",
-            Some("r1"),
-            "temperature",
-            &bounds(json!({ "max": 30.0 })),
+            &[temperature_limit(Some("r1"), json!({ "max": 30.0 }))],
         )
         .await
         .unwrap();
