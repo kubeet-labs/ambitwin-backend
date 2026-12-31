@@ -112,17 +112,6 @@ impl BuildingStore for FakeStore {
             .collect())
     }
 
-    async fn find_by_name(&self, name: &str) -> anyhow::Result<Vec<Building>> {
-        Ok(self
-            .written
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|b| b.name == name)
-            .cloned()
-            .collect())
-    }
-
     async fn upsert(&self, building: &Building) -> anyhow::Result<()> {
         let mut written = self.written.lock().unwrap();
         written.retain(|b| b.id != building.id);

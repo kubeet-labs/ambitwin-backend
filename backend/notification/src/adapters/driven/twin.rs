@@ -41,21 +41,21 @@ impl TwinDirectory {
     }
 
     /// One lookup per building at a time, so concurrent misses make one request.
-    fn gate(&self, building_name: &str) -> Arc<tokio::sync::Mutex<()>> {
+    fn gate(&self, building_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         self.gates
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .entry(building_name.to_owned())
+            .entry(building_id.to_owned())
             .or_default()
             .clone()
     }
 
     /// Retries once on a transport error or 5xx; a 404 means the building is not there.
-    async fn fetch(&self, building_name: &str) -> anyhow::Result<Vec<String>> {
+    async fn fetch(&self, building_id: &str) -> anyhow::Result<Vec<String>> {
         let url = format!(
             "{}/domain/{}",
             self.base_url,
-            urlencoding::encode(building_name)
+            urlencoding::encode(building_id)
         );
 
         let claims_header = system_claims_header();
@@ -76,42 +76,42 @@ impl TwinDirectory {
         let response = outcome?;
 
         if !response.status().is_success() {
-            anyhow::bail!("Twin lookup failed for building {building_name}");
+            anyhow::bail!("Twin lookup failed for building {building_id}");
         }
         Ok(response.json().await?)
     }
 
-    fn cached(&self, building_name: &str) -> Option<Vec<String>> {
+    fn cached(&self, building_id: &str) -> Option<Vec<String>> {
         let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        let (fetched_at, domains) = cache.get(building_name)?;
+        let (fetched_at, domains) = cache.get(building_id)?;
         (fetched_at.elapsed() < TTL).then(|| domains.clone())
     }
 
-    fn remember(&self, building_name: &str, domains: &[String]) {
+    fn remember(&self, building_id: &str, domains: &[String]) {
         self.cache
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(building_name.to_owned(), (Instant::now(), domains.to_vec()));
+            .insert(building_id.to_owned(), (Instant::now(), domains.to_vec()));
     }
 }
 
 #[async_trait]
 impl DomainDirectory for TwinDirectory {
-    async fn domains_for_building(&self, building_name: &str) -> anyhow::Result<Vec<String>> {
-        if let Some(domains) = self.cached(building_name) {
+    async fn domains_for_building(&self, building_id: &str) -> anyhow::Result<Vec<String>> {
+        if let Some(domains) = self.cached(building_id) {
             return Ok(domains);
         }
 
-        let gate = self.gate(building_name);
+        let gate = self.gate(building_id);
         let _lookup = gate.lock().await;
         // Whoever held the gate may have just answered this exact question.
-        if let Some(domains) = self.cached(building_name) {
+        if let Some(domains) = self.cached(building_id) {
             return Ok(domains);
         }
 
-        let domains = self.fetch(building_name).await?;
+        let domains = self.fetch(building_id).await?;
         if !domains.is_empty() {
-            self.remember(building_name, &domains);
+            self.remember(building_id, &domains);
         }
         Ok(domains)
     }
@@ -146,7 +146,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_building_name_with_spaces_is_url_encoded() {
+    async fn a_building_id_with_spaces_is_url_encoded() {
         let server = server().await;
         Mock::given(method("GET"))
             .and(path("/domain/main%20hall"))
