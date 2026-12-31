@@ -50,8 +50,12 @@ cases; `infra/authz.rs` only adds the any-of-the-building's-domains rule.
 columns; a new building gets exactly `room_name` and `room_max_occupancy`. Gated like a save,
 because an entry turns on the tunnel for that building; twin calls it with the creator's claims.
 
+**The last complete catalog is kept for an hour** (`api/dashboard.rs`): it changes only with a
+release of a source. When a source fails, the kept copy is served and the sources are read again
+after a minute. A catalog with a failed source is never kept.
+
 **Catalog collection is failure-tolerant and time-bounded**: one `reqwest::Client` with a
-2s per-request timeout, and any unreachable, slow or unparseable source yields an empty Vec
+2s per-request timeout, and any unreachable, slow or unparseable source is skipped
 rather than failing the request. A hung service cannot stall the dashboard.
 
 ## Tests

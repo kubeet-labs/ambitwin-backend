@@ -1,8 +1,8 @@
 use axum::{Json, response::IntoResponse};
 use futures::future::join_all;
 use log::error;
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::infra::claims::GatewayClaims;
 use crate::infra::discovery::discover_services;
@@ -11,8 +11,35 @@ use telemetry_schema::{MetricContract, MetricsDiscoveryResponse};
 /// `GET /`: the metric catalog merged from every `*_METRICS_URL` source.
 // claims unused: any signed-in caller sees the same catalog
 pub async fn get_metric_catalog(_claims: GatewayClaims) -> impl IntoResponse {
-    let metrics = collect_metrics(discover_services(std::env::vars())).await;
+    let metrics = catalog(&KEPT, discover_services(std::env::vars())).await;
     Json(serde_json::json!({ "metrics": metrics })).into_response()
+}
+
+// The catalog changes only with a release of a source.
+const KEEP_FOR: Duration = Duration::from_secs(60 * 60);
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+
+/// The last complete catalog, and when to read it again.
+type Kept = Mutex<Option<(Instant, Vec<MetricContract>)>>;
+
+static KEPT: Kept = Mutex::new(None);
+
+async fn catalog(kept: &Kept, service_urls: Vec<String>) -> Vec<MetricContract> {
+    let previous = match kept.lock().unwrap().as_mut() {
+        Some((next_read, metrics)) if Instant::now() < *next_read => return metrics.clone(),
+        Some((next_read, metrics)) => {
+            // set before reading: one request waits for the sources, the others get the kept copy
+            *next_read = Instant::now() + RETRY_AFTER;
+            Some(metrics.clone())
+        }
+        None => None,
+    };
+    let (metrics, complete) = collect_metrics(service_urls).await;
+    if !complete {
+        return previous.unwrap_or(metrics);
+    }
+    *kept.lock().unwrap() = Some((Instant::now() + KEEP_FOR, metrics.clone()));
+    metrics
 }
 
 // one pool for every request; a hung source cannot stall the catalog past 2 s
@@ -23,8 +50,8 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("reqwest client builds")
 });
 
-/// One source's `/contracts`, with `source` filled when missing; empty when it cannot be read.
-async fn fetch_service_metrics(service_url: &str) -> Vec<MetricContract> {
+/// One source's `/contracts`, with `source` filled when missing; `None` when it cannot be read.
+async fn fetch_service_metrics(service_url: &str) -> Option<Vec<MetricContract>> {
     let url = format!("{service_url}/contracts");
     let answer: reqwest::Result<MetricsDiscoveryResponse> =
         async { CLIENT.get(&url).send().await?.json().await }.await;
@@ -35,26 +62,30 @@ async fn fetch_service_metrics(service_url: &str) -> Vec<MetricContract> {
         Ok(MetricsDiscoveryResponse::Metrics(metrics)) => (metrics, service_url.to_string()),
         Err(error) => {
             error!("cannot read metrics from {url}: {error}");
-            return Vec::new();
+            return None;
         }
     };
-    metrics
-        .into_iter()
-        .map(|mut metric| {
-            metric.source.get_or_insert_with(|| default_source.clone());
-            metric
-        })
-        .collect()
+    Some(
+        metrics
+            .into_iter()
+            .map(|mut metric| {
+                metric.source.get_or_insert_with(|| default_source.clone());
+                metric
+            })
+            .collect(),
+    )
 }
 
-async fn collect_metrics(service_urls: Vec<String>) -> Vec<MetricContract> {
+/// The merged catalog, and whether every source answered.
+async fn collect_metrics(service_urls: Vec<String>) -> (Vec<MetricContract>, bool) {
     let per_service = join_all(service_urls.iter().map(|url| fetch_service_metrics(url))).await;
+    let complete = per_service.iter().all(Option::is_some);
     // merged in source order: the first copy of a duplicate wins
     let mut catalog = Vec::new();
-    for metric in per_service.into_iter().flatten() {
+    for metric in per_service.into_iter().flatten().flatten() {
         push_unique_metric(&mut catalog, metric);
     }
-    catalog
+    (catalog, complete)
 }
 
 fn push_unique_metric(possible_metrics: &mut Vec<MetricContract>, metric: MetricContract) {
@@ -173,7 +204,7 @@ mod tests {
         }]))
         .await;
 
-        let metrics = collect_metrics(vec![server.uri()]).await;
+        let (metrics, _) = collect_metrics(vec![server.uri()]).await;
 
         assert_eq!(metrics.len(), 1);
         assert_eq!(metrics[0].kind, "temperature");
@@ -193,7 +224,7 @@ mod tests {
         }))
         .await;
 
-        let metrics = collect_metrics(vec![server.uri()]).await;
+        let (metrics, _) = collect_metrics(vec![server.uri()]).await;
 
         assert_eq!(metrics.len(), 1);
         assert_eq!(metrics[0].source.as_deref(), Some("telemetry"));
@@ -210,7 +241,7 @@ mod tests {
         }))
         .await;
 
-        let metrics = collect_metrics(vec![server.uri()]).await;
+        let (metrics, _) = collect_metrics(vec![server.uri()]).await;
 
         assert_eq!(metrics.len(), 1);
     }
@@ -219,7 +250,7 @@ mod tests {
     async fn skips_service_returning_unparseable_body() {
         // nothing mounted: wiremock answers 404 with a body that does not parse
         let server = MockServer::start().await;
-        let metrics = collect_metrics(vec![server.uri()]).await;
+        let (metrics, _) = collect_metrics(vec![server.uri()]).await;
         assert!(metrics.is_empty());
     }
 
@@ -234,7 +265,8 @@ mod tests {
         .await;
 
         // nothing listens on port 1
-        let metrics = collect_metrics(vec!["http://127.0.0.1:1".to_string(), server.uri()]).await;
+        let (metrics, _) =
+            collect_metrics(vec!["http://127.0.0.1:1".to_string(), server.uri()]).await;
 
         assert_eq!(metrics.len(), 1);
         assert_eq!(metrics[0].kind, "temperature");
@@ -253,7 +285,52 @@ mod tests {
             .mount(&server)
             .await;
 
-        let metrics = collect_metrics(vec![server.uri()]).await;
+        let (metrics, _) = collect_metrics(vec![server.uri()]).await;
         assert!(metrics.is_empty());
+    }
+
+    use super::{RETRY_AFTER, catalog};
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    #[tokio::test]
+    async fn a_complete_catalog_is_read_once_and_kept() {
+        let server = mock_contracts(json!([
+            { "kind": "co2", "label": "CO2", "interface": "ICo2" }
+        ]))
+        .await;
+        let kept = Mutex::new(None);
+
+        catalog(&kept, vec![server.uri()]).await;
+        let second = catalog(&kept, vec![server.uri()]).await;
+
+        assert_eq!(second.len(), 1);
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_source_leaves_the_kept_catalog_and_is_retried_soon() {
+        let due_now = Instant::now();
+        let kept = Mutex::new(Some((due_now, vec![metric("telemetry")])));
+
+        let answer = catalog(&kept, vec!["http://127.0.0.1:1".to_string()]).await;
+
+        assert_eq!(answer, [metric("telemetry")]);
+        let (next_read, _) = kept.lock().unwrap().clone().unwrap();
+        assert!(next_read > due_now);
+        assert!(next_read <= Instant::now() + RETRY_AFTER);
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_catalog_is_served_but_not_kept() {
+        let server = mock_contracts(json!([
+            { "kind": "co2", "label": "CO2", "interface": "ICo2" }
+        ]))
+        .await;
+        let kept = Mutex::new(None);
+
+        let sources = vec!["http://127.0.0.1:1".to_string(), server.uri()];
+        assert_eq!(catalog(&kept, sources).await.len(), 1);
+        assert!(kept.lock().unwrap().is_none());
     }
 }
