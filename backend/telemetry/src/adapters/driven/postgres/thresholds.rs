@@ -103,10 +103,6 @@ impl ThresholdStore for PgThresholds {
     }
 
     async fn merge(&self, building_id: &str, patches: &[Limit]) -> anyhow::Result<Vec<Limit>> {
-        if patches.is_empty() {
-            return Ok(Vec::new());
-        }
-
         let rooms: Vec<Option<&str>> = patches.iter().map(|p| p.room_id.as_deref()).collect();
         let metrics: Vec<&str> = patches.iter().map(|p| p.metric.as_str()).collect();
         let bounds: Vec<Value> = patches

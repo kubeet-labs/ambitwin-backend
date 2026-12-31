@@ -23,9 +23,6 @@ impl Thresholds {
         for patch in patches {
             self.check_ends(&patch.metric, &patch.bounds)?;
         }
-        if patches.is_empty() {
-            return Ok(());
-        }
 
         let metrics: Vec<&str> = patches.iter().map(|p| p.metric.as_str()).collect();
         let mut limits: BTreeMap<(&str, Option<&str>), Bounds> = BTreeMap::new();
@@ -131,13 +128,10 @@ impl Thresholds {
     }
 
     async fn require_rooms(&self, building_id: &str, patches: &[Limit]) -> Result<(), DomainError> {
-        let named: Vec<&String> = patches.iter().filter_map(|p| p.room_id.as_ref()).collect();
-        if named.is_empty() {
-            return Ok(());
-        }
         let building = self.buildings.names_of(building_id).await?;
         let rooms = building.map(|b| b.rooms).unwrap_or_default();
-        match named.into_iter().find(|id| !rooms.contains_key(*id)) {
+        let mut named = patches.iter().filter_map(|p| p.room_id.as_ref());
+        match named.find(|id| !rooms.contains_key(*id)) {
             Some(id) => Err(DomainError::NotFound(format!(
                 "room {id} is not in building {building_id}."
             ))),

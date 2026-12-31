@@ -304,6 +304,25 @@ async fn a_buildings_names_are_read_back_by_id() {
     assert!(buildings.names_of("nowhere").await.unwrap().is_none());
 }
 
+// a store error is retried for ever, so a repeated id must not become one
+#[tokio::test]
+async fn a_room_id_sent_twice_keeps_the_last_name() {
+    let buildings = PgBuildings::new(fresh_db("tworooms").await);
+    let room = |name: &str| Room {
+        id: "r1".to_owned(),
+        name: name.to_owned(),
+    };
+    let building = RegisteredBuilding {
+        id: "b1".to_owned(),
+        name: "HQ".to_owned(),
+        rooms: vec![room("Lobby"), room("Reception")],
+    };
+    buildings.upsert(&building).await.unwrap();
+
+    let names = buildings.names_of("b1").await.unwrap().unwrap();
+    assert_eq!(names.rooms["r1"], "Reception");
+}
+
 #[tokio::test]
 async fn registering_a_building_twice_converges() {
     let pool = fresh_db("rereg").await;
