@@ -54,7 +54,7 @@ pub trait Cooldown: Send + Sync {
 pub trait DomainDirectory: Send + Sync {
     /// Every domain owning the building, asked as this service: answers are cached per
     /// building, so a caller's narrower view must never fill the cache.
-    async fn domains_for_building(&self, building_name: &str) -> anyhow::Result<Vec<String>>;
+    async fn domains_for_building(&self, building_id: &str) -> anyhow::Result<Vec<String>>;
 }
 
 #[async_trait]

@@ -185,12 +185,12 @@ impl StubDirectory {
 
 #[async_trait]
 impl DomainDirectory for StubDirectory {
-    async fn domains_for_building(&self, building_name: &str) -> anyhow::Result<Vec<String>> {
-        self.calls.lock().unwrap().push(building_name.to_string());
+    async fn domains_for_building(&self, building_id: &str) -> anyhow::Result<Vec<String>> {
+        self.calls.lock().unwrap().push(building_id.to_string());
         if self.fails {
-            anyhow::bail!("Twin lookup failed for building {building_name}");
+            anyhow::bail!("Twin lookup failed for building {building_id}");
         }
-        Ok(self.domains.get(building_name).cloned().unwrap_or_default())
+        Ok(self.domains.get(building_id).cloned().unwrap_or_default())
     }
 }
 
