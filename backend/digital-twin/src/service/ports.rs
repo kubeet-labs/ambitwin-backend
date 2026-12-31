@@ -12,7 +12,6 @@ use crate::service::buildings::BuildingPatch;
 pub trait BuildingStore: Send + Sync {
     async fn find_by_id(&self, id: &str) -> anyhow::Result<Option<Building>>;
     async fn find_by_domain(&self, domain: &str) -> anyhow::Result<Vec<Building>>;
-    async fn find_by_name(&self, name: &str) -> anyhow::Result<Vec<Building>>;
     async fn upsert(&self, building: &Building) -> anyhow::Result<()>;
     /// Writes only what the patch names; None when the building's domains are no longer `old`'s.
     async fn update(

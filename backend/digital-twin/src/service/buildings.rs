@@ -67,26 +67,18 @@ impl Buildings {
         building: &str,
         claims: &GatewayClaims,
     ) -> Result<Vec<String>, DomainError> {
-        let domains = self.domains_of(building).await?;
+        let domains = self
+            .store
+            .find_by_id(building)
+            .await?
+            .map(|found| found.domains)
+            .unwrap_or_default();
         if authz::resolves_any_owner(claims) {
             return Ok(domains);
         }
         Ok(authz::filter_readable_domains_from_memberships(
             &domains, claims,
         ))
-    }
-
-    pub async fn domains_of(&self, building: &str) -> Result<Vec<String>, DomainError> {
-        Ok(match self.store.find_by_id(building).await? {
-            Some(found) => found.domains,
-            None => self
-                .store
-                .find_by_name(building)
-                .await?
-                .into_iter()
-                .flat_map(|b| b.domains)
-                .collect(),
-        })
     }
 
     pub async fn update(
@@ -261,17 +253,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn domains_of_falls_back_from_id_to_name() {
+    async fn owners_are_found_by_id_never_by_name() {
         let (buildings, store, _) = buildings();
         seeded(&store, vec!["eng"]);
+        let member = claims_with(vec![("eng", "standard_customer")]);
 
-        assert_eq!(buildings.domains_of("b1").await.unwrap(), ["eng"]);
-        assert_eq!(
-            buildings.domains_of("Engineering Block").await.unwrap(),
-            ["eng"],
-            "the alert path only knows the name"
+        assert!(
+            buildings
+                .domains_known_to("Engineering Block", &member)
+                .await
+                .unwrap()
+                .is_empty()
         );
-        assert!(buildings.domains_of("nothing").await.unwrap().is_empty());
     }
 
     #[tokio::test]

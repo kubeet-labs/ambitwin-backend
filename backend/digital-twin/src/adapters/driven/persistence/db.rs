@@ -32,11 +32,6 @@ impl BuildingStore for MongoBuildings {
         Ok(cursor.try_collect().await?)
     }
 
-    async fn find_by_name(&self, name: &str) -> anyhow::Result<Vec<Building>> {
-        let cursor = self.col.find(doc! { "name": { "$eq": name } }).await?;
-        Ok(cursor.try_collect().await?)
-    }
-
     async fn upsert(&self, building: &Building) -> anyhow::Result<()> {
         self.col
             .replace_one(doc! { "id": &building.id }, building)

@@ -367,15 +367,14 @@ paths:
       tags: [Buildings]
       summary: List a building's domains
       description: |
-        `building` is an id or, when no id matches, a name (every building with that name counts).
-        Not filtered by the caller's memberships: telemetry and notification call it with no
-        user memberships and filter the answer themselves.
+        `building` is an id. The answer holds only the domains the caller belongs to; notification
+        alone gets all of them, to route an alert.
       parameters:
         - in: path
           name: building
           required: true
           schema: { type: string }
-          example: "Engineering Block"
+          example: "3f2b4c5d-8e1a-4c7b-9d2e-5a6f7b8c9d0e"
       responses:
         "200":
           description: Domain names; empty when nothing matches.
