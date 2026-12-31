@@ -18,9 +18,9 @@ Ports & Adapters, enforced by `tests/architecture_fitness.rs` — read it before
 ## Invariants
 
 **Upload is accepted first, provisioned later.** `accept` makes the upload durable before
-any work happens; a background worker (`worker.rs`, lease 30s, idle poll 50ms) picks up
-`provision_next`. So a crash mid-provision loses nothing — the lease expires and the job is
-retried.
+any work happens; `accept` then wakes a background worker (`worker.rs`, lease 30s, recovery
+poll 5s) that runs `provision_next`. So a crash mid-provision loses nothing — the lease
+expires and the job is retried.
 
 **Provisioning is idempotent.** Re-provisioning the same upload converges on one twin;
 a redelivered resolution is a no-op. Registration answers arrive over Kafka and can repeat.

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::Notify;
 use twin_schema::StartingThresholds;
 
 use crate::domain::identity::GatewayClaims;
@@ -14,6 +15,7 @@ pub struct Provisioning {
     queue: Arc<dyn UploadQueue>,
     downstream: Arc<dyn DownstreamSync>,
     events: Arc<dyn RegistrationEvents>,
+    accepted: Notify,
 }
 
 impl Provisioning {
@@ -28,6 +30,7 @@ impl Provisioning {
             queue,
             downstream,
             events,
+            accepted: Notify::new(),
         }
     }
 
@@ -55,7 +58,13 @@ impl Provisioning {
             claims: claims.raw.clone(),
         };
         self.queue.enqueue(&upload).await?;
+        self.accepted.notify_one();
         Ok(upload.id)
+    }
+
+    /// Returns once an upload is accepted, or after `at_most`.
+    pub async fn wait_for_upload(&self, at_most: Duration) {
+        let _ = tokio::time::timeout(at_most, self.accepted.notified()).await;
     }
 
     pub async fn status(&self, handle: &str) -> Result<UploadStatus, DomainError> {
