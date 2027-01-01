@@ -55,10 +55,13 @@ def tick(
     `sessions_by_building` is long-lived state, built once by whoever starts the run and kept
     across every tick; this function only routes each building to its own sessions.
     """
-    return {
-        building.name: poll_aps(sessions_by_building[building.name])
-        for building in config.buildings
-    }
+    names = [building.name for building in config.buildings]
+    if not names:
+        return {}
+    # one building at a time, the timeouts of their dark APs would add up past `pollIntervalS`
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        counts = pool.map(lambda name: poll_aps(sessions_by_building[name]), names)
+        return dict(zip(names, counts, strict=True))
 
 
 def build_sessions(config: Config, timeout: int) -> dict[str, dict[str, ApSession]]:
