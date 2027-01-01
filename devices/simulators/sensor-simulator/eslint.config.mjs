@@ -17,10 +17,7 @@ export default tseslint.config(
   {
     files: ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
     languageOptions: {
-      globals: {
-        ...globals.node,
-        ...globals.jest,
-      },
+      globals: globals.node,
     },
     rules: {
       "@typescript-eslint/consistent-type-imports": "off",

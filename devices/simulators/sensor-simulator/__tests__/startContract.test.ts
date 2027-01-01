@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
+import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import request from "supertest";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, describe, it } from "node:test";
 
-import { mySimulationBuildings, parseStart } from "../src/models/signal.js";
-import router from "../src/router.js";
-import { Simulator } from "../src/services/simulatorService.js";
+import { mySimulationBuildings, parseStart } from "../src/models/signal.ts";
+import router from "../src/router.ts";
+import { Simulator } from "../src/services/simulatorService.ts";
 
 // Telemetry builds the start body in Rust and this simulator parses it by hand;
 // `schemas/fixtures/simulation-start.json` is the only thing holding the two to one shape.
@@ -35,7 +37,16 @@ const internals = (simulator: Simulator) =>
     readingsFor(sensors: unknown): Record<string, unknown>[];
   };
 
-const app = express().use(express.json()).use(router);
+const server = express().use(express.json()).use(router).listen(0);
+before(() => once(server, "listening"));
+after(() => server.close());
+
+const post = (path: string, body: unknown) =>
+  fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 beforeEach(() => {
   mySimulationBuildings.activeBuildings = [];
@@ -46,19 +57,17 @@ describe("the start body telemetry sends", () => {
     ["sensor-simulator", "any"].includes(c.consumer),
   );
 
-  it.each(sentHere.map((c) => [c.name, c.body] as const))(
-    "parses %s",
-    (_name, body) => {
-      expect(parseStart(body)).toEqual(body);
-    },
-  );
+  for (const { name, body } of sentHere) {
+    it(`parses ${name}`, () => {
+      assert.deepEqual(parseStart(body), body);
+    });
+  }
 
-  it.each(fixture.rejected.map((c) => [c.name, c.body] as const))(
-    "refuses %s",
-    (_name, body) => {
-      expect(() => parseStart(body)).toThrow();
-    },
-  );
+  for (const { name, body } of fixture.rejected) {
+    it(`refuses ${name}`, () => {
+      assert.throws(() => parseStart(body));
+    });
+  }
 });
 
 describe("readings follow the sensors, not the rooms", () => {
@@ -67,10 +76,13 @@ describe("readings follow the sensors, not the rooms", () => {
       bodyFor("sensor-simulator")["sensors"],
     );
 
-    expect(readings.map((r) => [r["type"], r["roomId"]])).toEqual([
-      ["temperature", "room-lab-2"],
-      ["people_count", "room-lab-2"],
-    ]);
+    assert.deepEqual(
+      readings.map((r) => [r["type"], r["roomId"]]),
+      [
+        ["temperature", "room-lab-2"],
+        ["people_count", "room-lab-2"],
+      ],
+    );
   });
 
   it("produces nothing for a kind it does not simulate", () => {
@@ -79,7 +91,7 @@ describe("readings follow the sensors, not the rooms", () => {
       sensor("router"),
     ]);
 
-    expect(readings).toEqual([]);
+    assert.deepEqual(readings, []);
   });
 });
 
@@ -93,81 +105,85 @@ describe("start and stop", () => {
 
     simulator.startOrAdd(parseStart(bodyFor("any")));
 
-    expect(mySimulationBuildings.activeBuildings).toEqual([]);
-    expect(simulator.getIsRunning("bldg-3f2b4c5d")).toBe(false);
+    assert.deepEqual(mySimulationBuildings.activeBuildings, []);
+    assert.equal(simulator.getIsRunning("bldg-3f2b4c5d"), false);
   });
 
   it("stopping a building it never simulated is not an error", () => {
-    expect(() => new Simulator().stop("ghost")).not.toThrow();
+    assert.doesNotThrow(() => new Simulator().stop("ghost"));
   });
 
-  it.each([
+  for (const [name, answerMs] of [
     ["between two sends", 0],
     ["while a send is in flight", 5_000],
-  ])("sends one batch per tick after a restart %s", async (_name, answerMs) => {
-    jest.useFakeTimers();
-    const send = jest
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(
+  ] as const) {
+    it(`sends one batch per tick after a restart ${name}`, async ({ mock }) => {
+      mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+      const send = mock.method(
+        globalThis,
+        "fetch",
         () =>
-          new Promise((resolve) =>
+          new Promise<Response>((resolve) =>
             setTimeout(() => resolve(new Response()), answerMs),
           ),
       );
-    try {
+      // one second at a time, so the code awaiting an answer runs between two ticks
+      const advance = async (seconds: number) => {
+        for (let second = 0; second < seconds; second++) {
+          mock.timers.tick(1_000);
+          await new Promise(setImmediate);
+        }
+      };
+
       const simulator = new Simulator();
       const building = {
         buildingId: "bldg-3f2b4c5d",
         sensors: [sensor("temperature")],
       };
       simulator.startOrAdd(building);
-      await jest.advanceTimersByTimeAsync(1_000);
+      await advance(1);
       simulator.stop(building.buildingId);
       simulator.startOrAdd(building);
 
-      send.mockClear();
-      await jest.advanceTimersByTimeAsync(35_000);
-      expect(send).toHaveBeenCalledTimes(3);
+      send.mock.resetCalls();
+      await advance(35);
+      assert.equal(send.mock.callCount(), 3);
 
       simulator.stop(building.buildingId);
-      await jest.advanceTimersByTimeAsync(35_000);
-      expect(send).toHaveBeenCalledTimes(3);
-    } finally {
-      send.mockRestore();
-      jest.useRealTimers();
-    }
-  });
+      await advance(35);
+      assert.equal(send.mock.callCount(), 3);
+    });
+  }
 });
 
 describe("POST /control/start", () => {
   it("refuses the old body that chose its own ingest target", async () => {
-    const response = await request(app)
-      .post("/control/start")
-      .send({
-        buildingId: "bldg-3f2b4c5d",
-        roomIds: ["room-lab-2"],
-        targetUrl: "http://localhost/telemetry/",
-      });
+    const response = await post("/control/start", {
+      buildingId: "bldg-3f2b4c5d",
+      roomIds: ["room-lab-2"],
+      targetUrl: "http://localhost/telemetry/",
+    });
 
-    expect(response.status).toBe(400);
+    assert.equal(response.status, 400);
   });
 
   it("accepts the body telemetry sends", async () => {
-    const response = await request(app)
-      .post("/control/start")
-      .send(bodyFor("any"));
+    const response = await post("/control/start", bodyFor("any"));
 
-    expect(response.status).toBe(200);
+    assert.equal(response.status, 200);
   });
 });
 
 describe("device commands", () => {
-  it.each(["/control/receive", "/control/increase", "/control/decrease"])(
-    "POST %s answers 202",
-    async (path) => {
-      const response = await request(app).post(path).send({ value: 21 });
+  for (const path of [
+    "/control/receive",
+    "/control/increase",
+    "/control/decrease",
+  ]) {
+    it(`POST ${path} answers 202`, async () => {
+      const response = await post(path, { value: 21 });
 
-      expect(response.status).toBe(202);
-    },
-  );
+      assert.equal(response.status, 202);
+    });
+  }
 });

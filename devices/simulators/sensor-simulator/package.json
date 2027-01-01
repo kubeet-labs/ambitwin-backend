@@ -4,10 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "build": "node_modules/.bin/tsc",
+    "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "nodemon src/index.js",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "dev": "node --watch src/index.ts",
+    "test": "node --test \"__tests__/*.test.ts\"",
     "lint": "eslint .",
     "lint:fix": "prettier --write src tsconfig.json package.json && eslint . --fix"
   },
@@ -20,53 +20,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@typescript/native": "npm:typescript@^7.0.0",
     "@types/express": "^5.0.6",
-    "@types/jest": "^30.0.0",
     "@types/node": "^26.0.0",
-    "@types/supertest": "^7.2.0",
     "eslint": "^10.5.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.7.0",
-    "jest": "^30.4.2",
-    "nodemon": "^3.1.14",
     "prettier": "3.10.3",
-    "supertest": "^7.2.2",
-    "ts-jest": "^29.4.11",
-    "ts-node": "^10.9.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.62.0"
-  },
-  "overrides": {
-    "path-to-regexp": ">=8.3.1",
-    "brace-expansion": ">=1.1.13",
-    "qs": ">=6.15.2",
-    "handlebars": ">=4.7.9",
-    "glob": ">=14.0.6",
-    "minimatch": ">=11.0.25"
-  },
-  "jest": {
-    "preset": "ts-jest/presets/default-esm",
-    "testEnvironment": "node",
-    "testMatch": [
-      "**/__tests__/**/?(*.)+(spec|test).ts"
-    ],
-    "extensionsToTreatAsEsm": [
-      ".ts"
-    ],
-    "moduleNameMapper": {
-      "^(\\.{1,2}/.*)\\.js$": "$1"
-    },
-    "transform": {
-      "^.+\\.tsx?$": [
-        "ts-jest",
-        {
-          "useESM": true
-        }
-      ]
-    },
-    "setupFilesAfterEnv": [
-      "./__tests__/setup.ts"
-    ]
   }
 }

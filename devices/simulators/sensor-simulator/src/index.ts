@@ -1,5 +1,5 @@
 import express from "express";
-import router from "./router.js";
+import router from "./router.ts";
 
 const app = express();
 const PORT = 3000;

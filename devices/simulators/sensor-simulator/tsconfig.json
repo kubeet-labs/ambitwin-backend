@@ -9,7 +9,7 @@
     "target": "ESNext",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "types": ["node", "jest"],
+    "types": ["node"],
     // For nodejs:
     // "lib": ["esnext"],
     // "types": ["node"],
@@ -40,13 +40,16 @@
     "jsx": "react-jsx",
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
+    // Node runs src directly in tests and `dev`, so imports name the .ts file; the build turns them into .js.
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
     "esModuleInterop": true
   },
   // Only `src`: `rootDir` is ./src, so listing __tests__ here makes tsc refuse to emit.
-  // `isolatedModules` puts ts-jest in transpile-only mode, so tests are not type-checked;
+  // Node strips the types of tests without checking them;
   // they assert the ingest-batch fixture at run time instead.
   "include": ["src/**/*"]
 }

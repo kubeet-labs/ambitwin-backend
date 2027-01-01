@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
-import type { Simulator } from "../services/simulatorService.js";
-import { parseStart } from "../models/signal.js";
+import type { Simulator } from "../services/simulatorService.ts";
+import { parseStart } from "../models/signal.ts";
 
 /**
  * Recursively strips CR/LF from strings so user-provided request data can't
