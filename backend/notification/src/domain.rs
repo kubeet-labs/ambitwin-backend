@@ -7,8 +7,9 @@ pub mod subscription;
 pub use error::DomainError;
 pub use identity::{Audience, CLAIMS_HEADER, ClaimsPayload, GatewayClaims, system_claims_header};
 pub use notification::{
-    ALERTS_DLQ_TOPIC, ALERTS_TOPIC, COOLDOWN_SECONDS, NOTIFICATIONS_CHANNEL, Notification,
-    Severity, breach_cooldown_key, breach_message, breach_push_title, iso8601, notification,
+    ALERTS_DLQ_TOPIC, ALERTS_TOPIC, BREACH_GAP_MILLIS, COOLDOWN_SECONDS, NOTIFICATIONS_CHANNEL,
+    Notification, Severity, breach_cooldown_key, breach_key, breach_message, breach_push_title,
+    iso8601, notification,
 };
 pub use preference::{
     AccountPreferences, Preference, PreferenceEntry, PreferenceRequest, PreferenceUpdate,

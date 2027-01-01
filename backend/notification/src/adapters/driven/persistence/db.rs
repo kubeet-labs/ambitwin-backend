@@ -1,9 +1,16 @@
+use std::time::Duration;
+
 use mongodb::bson::doc;
 use mongodb::options::{ClientOptions, IndexOptions};
 use mongodb::{Client, Collection, Database, IndexModel};
 
 pub const WEB_PUSH_SUBSCRIPTIONS: &str = "webpushsubscriptions";
 pub const NOTIFICATION_SUBSCRIPTIONS: &str = "notificationsubscriptions";
+pub const ALERTS: &str = "alerts";
+pub const ALERTS_SEEN: &str = "alertsseen";
+
+/// The longest range the charts show.
+const ALERTS_KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 pub async fn connect(uri: &str) -> anyhow::Result<Database> {
     let options = ClientOptions::parse(uri).await?;
@@ -32,6 +39,21 @@ pub async fn connect(uri: &str) -> anyhow::Result<Database> {
     drop_index_if_present(&preferences, "accountName_1_domainName_1").await?;
     preferences
         .create_index(IndexModel::builder().keys(doc! { "domainName": 1 }).build())
+        .await?;
+
+    let alerts = database.collection::<mongodb::bson::Document>(ALERTS);
+    let expiry = IndexOptions::builder()
+        .expire_after(ALERTS_KEPT_FOR)
+        .build();
+    let listing = doc! { "domainName": 1, "notification.metric": 1, "at": -1 };
+    alerts
+        .create_indexes([
+            IndexModel::builder().keys(listing).build(),
+            IndexModel::builder()
+                .keys(doc! { "at": 1 })
+                .options(expiry)
+                .build(),
+        ])
         .await?;
 
     Ok(database)

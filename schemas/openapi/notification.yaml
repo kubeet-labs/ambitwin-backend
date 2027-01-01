@@ -3,7 +3,7 @@ info:
   title: Notification API
   version: 2.0.0
   description: |
-    `notification`: Web Push subscriptions and per-domain alert switches.
+    `notification`: Web Push subscriptions, per-domain alert switches and the recent alerts.
 
     - Threshold breaches do not come through here: telemetry sends them on Kafka, and this
       service delivers them by Web Push and to the in-app bell.
@@ -22,6 +22,7 @@ servers:
 tags:
   - name: Push
   - name: Preferences
+  - name: Alerts
   - name: Observability
 
 components:
@@ -97,6 +98,21 @@ components:
               notificationType: { $ref: '#/components/schemas/Metric' }
               isSubscribed: { type: boolean }
         createdAt: { type: string, format: date-time }
+
+    Alert:
+      type: object
+      description: The last message of one breach, the same shape the bell receives live.
+      required: [id, type, title, message, timestamp, domainName, metric, breachId, since]
+      properties:
+        id: { type: string, example: 1757251500000-4 }
+        type: { type: string, enum: [info, warning, danger] }
+        title: { type: string, example: Temperature Alert - Innovation Hub }
+        message: { type: string, example: 'Innovation Hub : Lab 2 Temperature is 31.9 °C (above maximum)' }
+        timestamp: { type: string, format: date-time, description: When this message was sent. }
+        domainName: { type: string, example: eng }
+        metric: { $ref: '#/components/schemas/Metric' }
+        breachId: { type: string, example: 1757251200000-0, description: The same on every message of one breach. }
+        since: { type: string, format: date-time, description: When the breach began. }
 
     Success:
       type: object
@@ -216,6 +232,39 @@ paths:
         '400': { $ref: 'error.yaml#/components/responses/BadRequest' }
         '401': { $ref: 'error.yaml#/components/responses/Unauthorized' }
         '403': { $ref: 'error.yaml#/components/responses/Forbidden' }
+
+  /alerts:
+    get:
+      tags: [Alerts]
+      summary: Read the recent alerts
+      description: |
+        One entry per breach, newest message first, at most 100, kept 30 days. Only domains the
+        caller belongs to, and only metrics the caller switched on there.
+
+        A breach is unread when its `since` is later than `seenUntil`.
+      responses:
+        '200':
+          description: The alerts, and when the caller last marked them as seen.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts, seenUntil]
+                properties:
+                  alerts:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/Alert' }
+                  seenUntil: { type: [string, 'null'], format: date-time }
+        '401': { $ref: 'error.yaml#/components/responses/Unauthorized' }
+
+  /alerts/seen:
+    post:
+      tags: [Alerts]
+      summary: Mark every alert up to now as seen
+      responses:
+        '204': { description: Saved. }
+        '401': { $ref: 'error.yaml#/components/responses/Unauthorized' }
 
   /health:
     get:
