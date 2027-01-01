@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/provisioner-v0.6.1-alpha...provisioner-v0.6.2-alpha) (2027-01-01)
+
+
+### Bug Fixes
+
+* **tenancy:** let only its own people into a company-login domain ([#715](https://github.com/kubeet-labs/ambitwin-backend/issues/715)) ([90964f5](https://github.com/kubeet-labs/ambitwin-backend/commit/90964f527c58b14bd49ca326cc1dd01fc84212d2))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/provisioner-v0.6.0-alpha...provisioner-v0.6.1-alpha) (2026-12-22)
 
 

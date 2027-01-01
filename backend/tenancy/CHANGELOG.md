@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/tenancy-v0.6.1-alpha...tenancy-v0.6.2-alpha) (2027-01-01)
+
+
+### Features
+
+* **members:** list the members of a domain with their names ([#759](https://github.com/kubeet-labs/ambitwin-backend/issues/759)) ([7f94ba0](https://github.com/kubeet-labs/ambitwin-backend/commit/7f94ba030fb8758c8b18ddedd45b76c0082953fc))
+
+
+### Bug Fixes
+
+* **gateway:** cap request bodies at 64 KiB and 30 s in the Go services ([#719](https://github.com/kubeet-labs/ambitwin-backend/issues/719)) ([bdfa342](https://github.com/kubeet-labs/ambitwin-backend/commit/bdfa342036a16ae476be19d88663e7c216ab3a4c))
+* never leave a domain without an administrator ([#728](https://github.com/kubeet-labs/ambitwin-backend/issues/728)) ([1f55676](https://github.com/kubeet-labs/ambitwin-backend/commit/1f5567633643f823a3402a6fe65f653ffd2d937c))
+* **notification:** push alerts only to current domain members ([#687](https://github.com/kubeet-labs/ambitwin-backend/issues/687)) ([0a4bd63](https://github.com/kubeet-labs/ambitwin-backend/commit/0a4bd636d587dc48ed4c06f62dbbd603d4221ec6))
+* start the stack and register users on a clean clone ([#672](https://github.com/kubeet-labs/ambitwin-backend/issues/672)) ([daa34ea](https://github.com/kubeet-labs/ambitwin-backend/commit/daa34ea113cfad7beb3afdb5fe3e32cedab29ab1))
+* **tenancy:** answer 400 to an unknown join policy ([#749](https://github.com/kubeet-labs/ambitwin-backend/issues/749)) ([0e5c892](https://github.com/kubeet-labs/ambitwin-backend/commit/0e5c8921f4cc0e405aeea72504c2b366608bf76e))
+* **tenancy:** index memberships by domain ([#750](https://github.com/kubeet-labs/ambitwin-backend/issues/750)) ([4a172b1](https://github.com/kubeet-labs/ambitwin-backend/commit/4a172b1a8b3d8a342f4e367e7deee653039e76db))
+* **tenancy:** let only its own people into a company-login domain ([#715](https://github.com/kubeet-labs/ambitwin-backend/issues/715)) ([90964f5](https://github.com/kubeet-labs/ambitwin-backend/commit/90964f527c58b14bd49ca326cc1dd01fc84212d2))
+* **tenancy:** list subdomains only to members of the parent ([#720](https://github.com/kubeet-labs/ambitwin-backend/issues/720)) ([51aadd7](https://github.com/kubeet-labs/ambitwin-backend/commit/51aadd761832a2f3e8d067eb5fb5fea8f79d5e88))
+* **tenancy:** read manager roles from the database ([#709](https://github.com/kubeet-labs/ambitwin-backend/issues/709)) ([e9259f3](https://github.com/kubeet-labs/ambitwin-backend/commit/e9259f3fa86a863980cc89b869a1bca6c25b2a87))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/tenancy-v0.6.0-alpha...tenancy-v0.6.1-alpha) (2026-12-22)
 
 

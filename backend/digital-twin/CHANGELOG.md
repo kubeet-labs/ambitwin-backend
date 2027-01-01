@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.10.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/digital-twin-v0.10.0-alpha...digital-twin-v0.10.1-alpha) (2027-01-01)
+
+
+### Features
+
+* register a building together with its starting thresholds ([#686](https://github.com/kubeet-labs/ambitwin-backend/issues/686)) ([f1db47a](https://github.com/kubeet-labs/ambitwin-backend/commit/f1db47a2874506b2bb99ca31c53ca967ec60fce9))
+
+
+### Bug Fixes
+
+* **twin:** find the owners of a building by id only ([#751](https://github.com/kubeet-labs/ambitwin-backend/issues/751)) ([b51df3a](https://github.com/kubeet-labs/ambitwin-backend/commit/b51df3adee2d0de977ede39587af95df02a526cb))
+* **twin:** let only its own editors remove an owner from a building ([#718](https://github.com/kubeet-labs/ambitwin-backend/issues/718)) ([235df21](https://github.com/kubeet-labs/ambitwin-backend/commit/235df218148f605a7b3fe9303fa3361b1b6d89c6))
+
+
+### Performance Improvements
+
+* **digital-twin:** wake the worker on an upload instead of asking Mongo 20 times a second ([#754](https://github.com/kubeet-labs/ambitwin-backend/issues/754)) ([a059c69](https://github.com/kubeet-labs/ambitwin-backend/commit/a059c69d35e8d05d0bebd57aa69e75ee03f49443))
+
 ## [0.10.0-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/digital-twin-v0.9.1-alpha...digital-twin-v0.10.0-alpha) (2026-12-23)
 
 

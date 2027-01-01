@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/registry-v0.6.1-alpha...registry-v0.6.2-alpha) (2027-01-01)
+
+
+### Bug Fixes
+
+* **gateway:** cap request bodies at 64 KiB and 30 s in the Go services ([#719](https://github.com/kubeet-labs/ambitwin-backend/issues/719)) ([bdfa342](https://github.com/kubeet-labs/ambitwin-backend/commit/bdfa342036a16ae476be19d88663e7c216ab3a4c))
+* start the stack and register users on a clean clone ([#672](https://github.com/kubeet-labs/ambitwin-backend/issues/672)) ([daa34ea](https://github.com/kubeet-labs/ambitwin-backend/commit/daa34ea113cfad7beb3afdb5fe3e32cedab29ab1))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/registry-v0.6.0-alpha...registry-v0.6.1-alpha) (2026-12-22)
 
 

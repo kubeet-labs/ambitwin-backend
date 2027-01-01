@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.4.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/v0.4.0-alpha...v0.4.1-alpha) (2027-01-01)
+
+
+### Features
+
+* **members:** list the members of a domain with their names ([#759](https://github.com/kubeet-labs/ambitwin-backend/issues/759)) ([7f94ba0](https://github.com/kubeet-labs/ambitwin-backend/commit/7f94ba030fb8758c8b18ddedd45b76c0082953fc))
+* **notification:** keep alerts for 30 days, one per breach ([#761](https://github.com/kubeet-labs/ambitwin-backend/issues/761)) ([7001280](https://github.com/kubeet-labs/ambitwin-backend/commit/7001280f3b159c6dc4c6829e72e95caf1baa1fa6))
+* register a building together with its starting thresholds ([#686](https://github.com/kubeet-labs/ambitwin-backend/issues/686)) ([f1db47a](https://github.com/kubeet-labs/ambitwin-backend/commit/f1db47a2874506b2bb99ca31c53ca967ec60fce9))
+
+
+### Bug Fixes
+
+* allow only the dev server's origin at the local gateway ([#732](https://github.com/kubeet-labs/ambitwin-backend/issues/732)) ([6ca0c84](https://github.com/kubeet-labs/ambitwin-backend/commit/6ca0c843626933aed8b1f203aad7990233586bab))
+* answer a dashboard save only once it is stored ([#727](https://github.com/kubeet-labs/ambitwin-backend/issues/727)) ([56fc663](https://github.com/kubeet-labs/ambitwin-backend/commit/56fc66365ed1d34676aadc0d6f09956762b5030d))
+* **ap-collector:** poll the routers of every building together ([#758](https://github.com/kubeet-labs/ambitwin-backend/issues/758)) ([9eb554f](https://github.com/kubeet-labs/ambitwin-backend/commit/9eb554f8a6c0d73b28027e0ea8a595cead9e3fcc))
+* **ci:** a Go vulnerability fails the build ([#753](https://github.com/kubeet-labs/ambitwin-backend/issues/753)) ([e637050](https://github.com/kubeet-labs/ambitwin-backend/commit/e637050b4c1378bd44a88a0be75dc68d6871b7fe))
+* **gateway:** cap request bodies at 64 KiB and 30 s in the Go services ([#719](https://github.com/kubeet-labs/ambitwin-backend/issues/719)) ([bdfa342](https://github.com/kubeet-labs/ambitwin-backend/commit/bdfa342036a16ae476be19d88663e7c216ab3a4c))
+* **gateway:** end sessions in Keycloak and check them on every renewal ([#717](https://github.com/kubeet-labs/ambitwin-backend/issues/717)) ([3eb1943](https://github.com/kubeet-labs/ambitwin-backend/commit/3eb1943b1fae2d95453ec91b543209ee6a2c4c0a))
+* **gateway:** lock out password guessing and refuse weak passwords ([#716](https://github.com/kubeet-labs/ambitwin-backend/issues/716)) ([84f2205](https://github.com/kubeet-labs/ambitwin-backend/commit/84f2205c4ab11832a0b724a75c062e451e2f6268))
+* **gateway:** read memberships again when the profile changes ([#708](https://github.com/kubeet-labs/ambitwin-backend/issues/708)) ([672fb66](https://github.com/kubeet-labs/ambitwin-backend/commit/672fb66042f98776e77564bf8fad8c0b4683923e))
+* keep the collector running when a router misbehaves ([#724](https://github.com/kubeet-labs/ambitwin-backend/issues/724)) ([8ad114c](https://github.com/kubeet-labs/ambitwin-backend/commit/8ad114c45a55283771e7b2f82318fbe5f91a30d6))
+* let the dev collector poll fake routers with their own address ([#714](https://github.com/kubeet-labs/ambitwin-backend/issues/714)) ([4a334c2](https://github.com/kubeet-labs/ambitwin-backend/commit/4a334c22221e8c1338f29f16a944506dd480b241))
+* never leave a domain without an administrator ([#728](https://github.com/kubeet-labs/ambitwin-backend/issues/728)) ([1f55676](https://github.com/kubeet-labs/ambitwin-backend/commit/1f5567633643f823a3402a6fe65f653ffd2d937c))
+* never mute an alert nobody received ([#725](https://github.com/kubeet-labs/ambitwin-backend/issues/725)) ([3b609a8](https://github.com/kubeet-labs/ambitwin-backend/commit/3b609a867966b855e29a70131f9975b519318ff1))
+* **notification:** drop the account name from the preferences route ([#756](https://github.com/kubeet-labs/ambitwin-backend/issues/756)) ([0949d2e](https://github.com/kubeet-labs/ambitwin-backend/commit/0949d2ebbf2500dd9d5368957373002299fb03ad))
+* **notification:** push alerts only to current domain members ([#687](https://github.com/kubeet-labs/ambitwin-backend/issues/687)) ([0a4bd63](https://github.com/kubeet-labs/ambitwin-backend/commit/0a4bd636d587dc48ed4c06f62dbbd603d4221ec6))
+* publish the local stack on this machine only ([#731](https://github.com/kubeet-labs/ambitwin-backend/issues/731)) ([dba86f9](https://github.com/kubeet-labs/ambitwin-backend/commit/dba86f9a3673dcefbcfaac90238ba2c82f96e02d))
+* reconnect telemetry and notification to Redis ([#722](https://github.com/kubeet-labs/ambitwin-backend/issues/722)) ([9301a13](https://github.com/kubeet-labs/ambitwin-backend/commit/9301a13f961792fc6e4a19a37361dacf98cac13b))
+* refuse readings dated outside the last 14 days ([#726](https://github.com/kubeet-labs/ambitwin-backend/issues/726)) ([757a891](https://github.com/kubeet-labs/ambitwin-backend/commit/757a891f4b32735cdd361406e2fcaeb4c6f1ebbf))
+* refuse service metrics at both edges ([#721](https://github.com/kubeet-labs/ambitwin-backend/issues/721)) ([8f6f669](https://github.com/kubeet-labs/ambitwin-backend/commit/8f6f6691c50ea0855bdfa88167f36948c14a970e))
+* send the router password only to listed addresses ([#712](https://github.com/kubeet-labs/ambitwin-backend/issues/712)) ([2ba4e81](https://github.com/kubeet-labs/ambitwin-backend/commit/2ba4e81ce2ef907be2fd1db2dc2681e890aad1fd))
+* **sensor-simulator:** keep one send loop after a quick stop and start ([#757](https://github.com/kubeet-labs/ambitwin-backend/issues/757)) ([b9c6e94](https://github.com/kubeet-labs/ambitwin-backend/commit/b9c6e9464ba107d7ee755a0c421cd6faf5eb6c4c))
+* **simulators:** answer device commands ([#684](https://github.com/kubeet-labs/ambitwin-backend/issues/684)) ([f397f41](https://github.com/kubeet-labs/ambitwin-backend/commit/f397f4190446a60f0268461f07cc8e3bd5a7ada2))
+* start the stack and register users on a clean clone ([#672](https://github.com/kubeet-labs/ambitwin-backend/issues/672)) ([daa34ea](https://github.com/kubeet-labs/ambitwin-backend/commit/daa34ea113cfad7beb3afdb5fe3e32cedab29ab1))
+* stop running agent, collector and simulators as root ([#730](https://github.com/kubeet-labs/ambitwin-backend/issues/730)) ([edc5379](https://github.com/kubeet-labs/ambitwin-backend/commit/edc53793f3fb1117f0ddc95d5285bc555f25720c))
+* stop waiting for a router that never finishes its answer ([#733](https://github.com/kubeet-labs/ambitwin-backend/issues/733)) ([c3fb6bd](https://github.com/kubeet-labs/ambitwin-backend/commit/c3fb6bdeeae5f0ac640f3b16a95a1203c2659bd7))
+* **telemetry:** give each tp-simulator action its own path ([#685](https://github.com/kubeet-labs/ambitwin-backend/issues/685)) ([83c6787](https://github.com/kubeet-labs/ambitwin-backend/commit/83c6787a61e3c2e5aa99c63eb19d454edc85fabf))
+* **telemetry:** refuse device commands outside their range ([#688](https://github.com/kubeet-labs/ambitwin-backend/issues/688)) ([b21a183](https://github.com/kubeet-labs/ambitwin-backend/commit/b21a183231a671990357ec08357ec72e42c2252e))
+* **telemetry:** remember a building's domains per caller ([#713](https://github.com/kubeet-labs/ambitwin-backend/issues/713)) ([16c3581](https://github.com/kubeet-labs/ambitwin-backend/commit/16c358104511c3455ff0380b45157c5573be39e7))
+* **telemetry:** send device commands only to listed addresses ([#711](https://github.com/kubeet-labs/ambitwin-backend/issues/711)) ([a09cd0f](https://github.com/kubeet-labs/ambitwin-backend/commit/a09cd0f06eea3b6de6a2ed6f2a9cc8414935c925))
+* **telemetry:** store limits in one statement and refuse a min above the max ([#752](https://github.com/kubeet-labs/ambitwin-backend/issues/752)) ([44b68e1](https://github.com/kubeet-labs/ambitwin-backend/commit/44b68e13babdeb080b1a32ea411159bd70d5f390))
+* **tenancy:** answer 400 to an unknown join policy ([#749](https://github.com/kubeet-labs/ambitwin-backend/issues/749)) ([0e5c892](https://github.com/kubeet-labs/ambitwin-backend/commit/0e5c8921f4cc0e405aeea72504c2b366608bf76e))
+* **tenancy:** index memberships by domain ([#750](https://github.com/kubeet-labs/ambitwin-backend/issues/750)) ([4a172b1](https://github.com/kubeet-labs/ambitwin-backend/commit/4a172b1a8b3d8a342f4e367e7deee653039e76db))
+* **tenancy:** let only its own people into a company-login domain ([#715](https://github.com/kubeet-labs/ambitwin-backend/issues/715)) ([90964f5](https://github.com/kubeet-labs/ambitwin-backend/commit/90964f527c58b14bd49ca326cc1dd01fc84212d2))
+* **tenancy:** list subdomains only to members of the parent ([#720](https://github.com/kubeet-labs/ambitwin-backend/issues/720)) ([51aadd7](https://github.com/kubeet-labs/ambitwin-backend/commit/51aadd761832a2f3e8d067eb5fb5fea8f79d5e88))
+* **tenancy:** read manager roles from the database ([#709](https://github.com/kubeet-labs/ambitwin-backend/issues/709)) ([e9259f3](https://github.com/kubeet-labs/ambitwin-backend/commit/e9259f3fa86a863980cc89b869a1bca6c25b2a87))
+* **twin:** find the owners of a building by id only ([#751](https://github.com/kubeet-labs/ambitwin-backend/issues/751)) ([b51df3a](https://github.com/kubeet-labs/ambitwin-backend/commit/b51df3adee2d0de977ede39587af95df02a526cb))
+* **twin:** let only its own editors remove an owner from a building ([#718](https://github.com/kubeet-labs/ambitwin-backend/issues/718)) ([235df21](https://github.com/kubeet-labs/ambitwin-backend/commit/235df218148f605a7b3fe9303fa3361b1b6d89c6))
+
+
+### Performance Improvements
+
+* **dashboard:** keep the metric catalog for an hour ([#755](https://github.com/kubeet-labs/ambitwin-backend/issues/755)) ([dbfab03](https://github.com/kubeet-labs/ambitwin-backend/commit/dbfab0393ab322d67dee0b643610298c094c88dd))
+* **digital-twin:** wake the worker on an upload instead of asking Mongo 20 times a second ([#754](https://github.com/kubeet-labs/ambitwin-backend/issues/754)) ([a059c69](https://github.com/kubeet-labs/ambitwin-backend/commit/a059c69d35e8d05d0bebd57aa69e75ee03f49443))
+
 ## [0.4.0-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/v0.3.5-alpha...v0.4.0-alpha) (2026-12-23)
 
 
