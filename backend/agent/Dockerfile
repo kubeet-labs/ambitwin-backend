@@ -7,17 +7,18 @@
 # dev.
 FROM python:3.14.8-slim AS builder
 WORKDIR /app/backend/agent
-RUN pip install --no-cache-dir uv==0.11.16
-COPY backend/agent/pyproject.toml ./
-COPY backend/agent/app ./app
-RUN uv pip install --system --no-cache --prefix /install .
+RUN pip install --no-cache-dir uv==0.11.32
+# installs what uv.lock pins, so the image ships the versions CI tested and audited
+COPY backend/agent/pyproject.toml backend/agent/uv.lock ./
+RUN uv sync --locked --no-dev --no-cache
 
 FROM python:3.14.8-slim AS production
 # Patch base-image OS CVEs for the cd-registry Trivy scan. DL3005 (no apt upgrade) is intentionally waived here.
 # hadolint ignore=DL3005
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/backend/agent
-COPY --from=builder /install /usr/local
+COPY --from=builder /app/backend/agent/.venv ./.venv
+ENV PATH="/app/backend/agent/.venv/bin:$PATH"
 COPY backend/libs/auth-policy /app/backend/libs/auth-policy
 COPY backend/libs/auth-contracts /app/backend/libs/auth-contracts
 COPY backend/agent/app ./app

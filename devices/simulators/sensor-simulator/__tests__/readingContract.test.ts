@@ -1,7 +1,8 @@
-import { describe, expect, it } from "@jest/globals";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
 
-import { Simulator } from "../src/services/simulatorService.js";
+import { Simulator } from "../src/services/simulatorService.ts";
 
 // The batch this simulator POSTs is hand-built here, in TypeScript, and hand-parsed by
 // telemetry, in Rust. `schemas/fixtures/ingest-batch.json` is the only thing holding the
@@ -37,31 +38,29 @@ const builders: [string, () => Record<string, unknown>][] = [
 ];
 
 describe("the readings match the shape telemetry pins", () => {
-  it.each(builders)(
-    "%s carries exactly the fixture's fields",
-    (type, build) => {
+  for (const [type, build] of builders) {
+    it(`${type} carries exactly the fixture's fields`, () => {
       // `type` is added by sendSignals when it assembles the batch, not by the builder.
       const expected = Object.keys(pinned(type))
         .filter((key) => key !== "type")
         .sort();
 
-      expect(Object.keys(build()).sort()).toEqual(expected);
-    },
-  );
+      assert.deepEqual(Object.keys(build()).sort(), expected);
+    });
+  }
 
   // buildingId belongs to the batch. Telemetry stamps it onto every reading and rejects one
   // naming a different building, so sending it per reading can only agree or break.
-  it.each(builders)(
-    "%s does not repeat the batch's building",
-    (_type, build) => {
-      expect(build()).not.toHaveProperty("buildingId");
-    },
-  );
+  for (const [type, build] of builders) {
+    it(`${type} does not repeat the batch's building`, () => {
+      assert.ok(!("buildingId" in build()));
+    });
+  }
 
   it("counts people as a non-negative integer, which is what the plugin accepts", () => {
     const { value } = simulator.peopleCountFor("room-lab-2");
 
-    expect(Number.isInteger(value)).toBe(true);
-    expect(value as number).toBeGreaterThanOrEqual(0);
+    assert.ok(Number.isInteger(value));
+    assert.ok((value as number) >= 0);
   });
 });

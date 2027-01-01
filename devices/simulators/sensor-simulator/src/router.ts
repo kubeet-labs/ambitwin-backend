@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { start, stop, isRunning, isReceivingAction } from "./controller/simController.js";
-import { Simulator } from "./services/simulatorService.js";
+import { start, stop, isRunning, isReceivingAction } from "./controller/simController.ts";
+import { Simulator } from "./services/simulatorService.ts";
 
 const router = Router();
 const simulator = new Simulator();

@@ -1,10 +1,9 @@
-use super::to_timestamp;
+use super::{to_ms, to_timestamp};
 use crate::adapters::metrics;
 use crate::kernel::ports::ReadingStore;
 use crate::types::query::Bucket;
 use crate::types::reading::{ConnectedTotal, Reading};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use std::time::Instant;
 
@@ -18,12 +17,11 @@ impl PgReadings {
     }
 
     fn construct(&self, row: &sqlx::postgres::PgRow) -> Reading {
-        let ts: DateTime<Utc> = row.get("ts");
         Reading {
             building_id: row.get("building_id"),
             room_id: row.get("room_id"),
             metric: row.get("metric"),
-            ts_ms: ts.timestamp_millis(),
+            ts_ms: to_ms(row.get("ts")),
             value: row.get("value"),
         }
     }
@@ -135,7 +133,7 @@ impl ReadingStore for PgReadings {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|row| ConnectedTotal {
-            ts_ms: row.get::<DateTime<Utc>, _>("ts").timestamp_millis(),
+            ts_ms: to_ms(row.get("ts")),
             connected: row.get("connected"),
         }))
     }
@@ -188,7 +186,7 @@ impl ReadingStore for PgReadings {
         Ok(rows
             .iter()
             .map(|row| Bucket {
-                ts_ms: row.get::<DateTime<Utc>, _>("slot").timestamp_millis(),
+                ts_ms: to_ms(row.get("slot")),
                 value: row.get::<f64, _>("value"),
             })
             .collect())
