@@ -100,6 +100,27 @@ def test_tick_processes_every_building_independently():
     assert results == {"b1": {"ap-a": 12}, "b2": {"ap-x": 3}}
 
 
+def test_tick_polls_every_building_at_once():
+    """The barrier only releases if a router of each building is being read at the same time."""
+    barrier = threading.Barrier(3, timeout=5)
+
+    class _BarrierSession:
+        def connected(self) -> int:
+            barrier.wait()
+            return 0
+
+    names = ["b1", "b2", "b3"]
+    config = Config([Building(name=name, ap=[_ap()]) for name in names])
+
+    results = tick(config, {name: {"ap-a": _BarrierSession()} for name in names})
+
+    assert results == {"b1": {"ap-a": 0}, "b2": {"ap-a": 0}, "b3": {"ap-a": 0}}
+
+
+def test_tick_with_no_buildings_returns_nothing():
+    assert tick(Config([]), {}) == {}
+
+
 def test_build_sessions_creates_one_session_per_ap_grouped_by_building():
     building1 = Building(name="b1", ap=[_ap(name="ap-a")])
     building2 = Building(name="b2", ap=[_ap(name="ap-x")])
