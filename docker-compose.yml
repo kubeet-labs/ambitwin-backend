@@ -5,7 +5,7 @@ services:
   # built and released by kubeet-labs/ambitwin-frontend; same-origin, so reached through gateway
   frontend:
     cpus: "1"
-    image: ghcr.io/kubeet-labs/ambitwin-frontend:0.6.1
+    image: ghcr.io/kubeet-labs/ambitwin-frontend:0.7.0
     container_name: ambitwin-frontend
 
   gateway:
