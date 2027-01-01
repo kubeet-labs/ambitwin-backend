@@ -590,3 +590,35 @@ func TestUndecodableResponsesAreErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestPeople_AsksForEveryIDInOneCall(t *testing.T) {
+	srv := fakeKeycloak(t, adminTokenHandler, func(w http.ResponseWriter, r *http.Request) {
+		if search := r.URL.Query().Get("search"); search != "id:id-1 id-2 id-3" {
+			t.Errorf("got search %q", search)
+		}
+		// Google accounts have both names; a sign-up keeps the whole name in firstName
+		_, _ = w.Write([]byte(`[{"id":"id-1","email":"ada@acme.io","firstName":"Ada","lastName":"Lovelace"},
+			{"id":"id-2","email":"mario@unibo.it","firstName":"Mario Rossi"}]`))
+	}, nil)
+	defer srv.Close()
+
+	people, err := keycloakadmin.New(srv.URL, realm, clientID, clientSecret).People(context.Background(), []string{"id-1", "id-2", "id-3"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(people) != 2 || people["id-1"] != (service.Person{Name: "Ada Lovelace", Email: "ada@acme.io"}) ||
+		people["id-2"] != (service.Person{Name: "Mario Rossi", Email: "mario@unibo.it"}) {
+		t.Fatalf("got %+v", people)
+	}
+}
+
+func TestPeople_ARefusalIsAnErrorNotAnEmptyList(t *testing.T) {
+	srv := fakeKeycloak(t, adminTokenHandler, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}, nil)
+	defer srv.Close()
+
+	if _, err := keycloakadmin.New(srv.URL, realm, clientID, clientSecret).People(context.Background(), []string{"id-1"}); err == nil {
+		t.Fatal("got no error, want one")
+	}
+}

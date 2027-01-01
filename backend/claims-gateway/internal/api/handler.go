@@ -1,10 +1,12 @@
 package api
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/go-chi/chi/v5"
@@ -32,6 +34,7 @@ func Mount(gw *service.Gateway, publicKeySet []byte, verifyKeys keyfunc.Keyfunc,
 		r.Get("/profile", withClaims(profileHandler(gw)))
 		r.Patch("/profile", withClaims(updateProfileHandler(gw)))
 		r.Post("/profile/password", withClaims(changePasswordHandler(gw)))
+		r.Get("/domains/{domain}/members", withClaims(membersHandler(gw)))
 		r.Post("/refresh", withClaims(refreshHandler(gw)))
 		// Mirrors Istio's RequestAuthentication+outputPayloadToHeader: Caddy's forward_auth
 		// calls this and on 200 copies X-Gateway-Claims onto the request as x-gateway-claims.
@@ -198,6 +201,24 @@ func changePasswordHandler(gw *service.Gateway) claimsHandler {
 	}
 }
 
+func membersHandler(gw *service.Gateway) claimsHandler {
+	return func(w http.ResponseWriter, r *http.Request, claims authcontracts.StandardClaims) {
+		offset, err := strconv.Atoi(cmp.Or(r.URL.Query().Get("offset"), "0"))
+		if err != nil || offset < 0 {
+			http.Error(w, "offset must be a positive number or 0", http.StatusBadRequest)
+			return
+		}
+
+		page, err := gw.Members(r.Context(), claims.Sub, chi.URLParam(r, "domain"), offset)
+		if err != nil {
+			writeAuthError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page)
+	}
+}
+
 // refreshHandler re-mints the caller's session cookie with their current
 // tenancy memberships. The client calls this after any membership change.
 func refreshHandler(gw *service.Gateway) claimsHandler {
@@ -234,6 +255,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 		http.Error(w, "session ended", http.StatusUnauthorized)
 	case errors.Is(err, service.ErrInvalidCredentials):
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+	case errors.Is(err, service.ErrNotDomainManager):
+		http.Error(w, "forbidden", http.StatusForbidden)
 	case errors.Is(err, service.ErrEmailTaken):
 		http.Error(w, "email already registered", http.StatusConflict)
 	case errors.Is(err, service.ErrWeakPassword):

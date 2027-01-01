@@ -21,7 +21,12 @@ import (
 
 type fakeProfileReader struct {
 	email, name, picture string
+	people               map[string]service.Person
 	err                  error
+}
+
+func (f *fakeProfileReader) People(context.Context, []string) (map[string]service.Person, error) {
+	return f.people, f.err
 }
 
 func (f *fakeProfileReader) GetUser(context.Context, string) (string, string, string, error) {

@@ -425,6 +425,9 @@ func TestPostgres_MembersOf_ListsOnlyThatDomainsMembers(t *testing.T) {
 		if m.DomainName != "acme" {
 			t.Fatalf("got domain name %q, want acme (the domains join)", m.DomainName)
 		}
+		if age := time.Since(m.JoinedAt); age < -time.Minute || age > time.Minute {
+			t.Fatalf("got joined at %v, want the moment the membership was written", m.JoinedAt)
+		}
 	}
 }
 

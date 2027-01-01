@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ambitwin.kubeet.dev/schemas/domain-members.schema.json",
+  "title": "DomainMembers",
+  "description": "One page of a domain's members, served by claims-gateway to the managers of the domain.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["members", "hasMore"],
+  "properties": {
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accountId", "name", "email", "role", "joinedAt"],
+        "properties": {
+          "accountId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "$comment": "Empty when the Keycloak account is gone." },
+          "email": { "type": "string", "$comment": "Empty when the Keycloak account is gone." },
+          "role": { "type": "string", "minLength": 1 },
+          "joinedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+            "$comment": "Go time.RFC3339Nano."
+          }
+        }
+      }
+    },
+    "hasMore": { "type": "boolean" }
+  }
+}

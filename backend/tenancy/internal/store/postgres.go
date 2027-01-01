@@ -222,7 +222,7 @@ func (p *Postgres) MembersOf(ctx context.Context, domainID string) ([]Membership
 }
 
 const membershipQuery = `
-	select m.account_id, m.domain_id, d.name, m.role, coalesce(m.external_id, ''), m.joined_via
+	select m.account_id, m.domain_id, d.name, m.role, coalesce(m.external_id, ''), m.joined_via, m.created_at
 	from memberships m
 	join domains d on d.id = m.domain_id
 	where `
@@ -236,7 +236,7 @@ func (p *Postgres) memberships(ctx context.Context, filter, value string) ([]Mem
 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Membership, error) {
 		var m Membership
-		err := row.Scan(&m.AccountID, &m.DomainID, &m.DomainName, &m.Role, &m.ExternalID, &m.JoinedVia)
+		err := row.Scan(&m.AccountID, &m.DomainID, &m.DomainName, &m.Role, &m.ExternalID, &m.JoinedVia, &m.JoinedAt)
 		return m, err
 	})
 }

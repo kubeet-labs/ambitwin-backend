@@ -21,6 +21,10 @@ func (f *fakeProfileReader) GetUser(_ context.Context, userID string) (string, s
 	return f.email, f.name, f.picture, f.err
 }
 
+func (f *fakeProfileReader) People(context.Context, []string) (map[string]service.Person, error) {
+	return nil, nil
+}
+
 type fakeProfileUpdater struct {
 	err                          error
 	gotUserID, gotEmail, gotName string
