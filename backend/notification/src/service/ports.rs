@@ -44,6 +44,17 @@ pub trait NotificationBus: Send + Sync {
 }
 
 #[async_trait]
+pub trait AlertHistory: Send + Sync {
+    /// Stores `sent` in the breach still going on for `key` in its domain, or starts one.
+    /// Returns it with `breach_id` and `since` set.
+    async fn keep(&self, key: &str, sent: &Notification) -> anyhow::Result<Notification>;
+    /// The last message of each breach, newest first, for these domains and the metrics wanted in each.
+    async fn latest(&self, wanted: &[(String, Vec<String>)]) -> anyhow::Result<Vec<Notification>>;
+    async fn seen_until(&self, account_id: &str) -> anyhow::Result<Option<String>>;
+    async fn mark_seen(&self, account_id: &str) -> anyhow::Result<()>;
+}
+
+#[async_trait]
 pub trait Cooldown: Send + Sync {
     /// Starts the cooldown; false when it was already running.
     async fn take(&self, key: &str, seconds: u64) -> anyhow::Result<bool>;

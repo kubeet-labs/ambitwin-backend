@@ -26,6 +26,12 @@ pub struct Notification {
     /// The alertable metric of a breach; the bell hides it when the account switched it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
+    /// The same on every message of one breach, whose `id`s differ: the bell keeps one row per breach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breach_id: Option<String>,
+    /// When the breach began; `timestamp` is when this message was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }

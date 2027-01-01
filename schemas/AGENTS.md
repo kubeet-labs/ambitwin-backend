@@ -162,8 +162,12 @@ The building-registration handshake and the Wi-Fi observation tick. Consumers: d
 - **`metric` is how the bell honours preferences.** Breaches go to the whole domain room, so the
   browser hides one whose metric the account switched off; push applies the same rule
   server-side. A message without a metric always shows.
+- **`breachId` is how the bell keeps one row per breach**, `since` when it began. Every message of a
+  breach has its own `id`. Both are absent when the breach could not be stored.
 - Also hosts the schema check for `fixtures/notification-preferences.json`, which has no type
   here: only notification parses it in Rust.
+- `fixtures/notification-alerts.json` has no schema of its own: its alerts are `Notification`s, and
+  notification's `controllers.rs` compares the whole reply to it.
 
 ## Adding or changing a shape
 

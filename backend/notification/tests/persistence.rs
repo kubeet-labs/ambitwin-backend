@@ -1,9 +1,12 @@
 mod common;
 
+use notification::adapters::driven::persistence::alerts::MongoAlerts;
 use notification::adapters::driven::persistence::preferences::MongoPreferences;
 use notification::adapters::driven::persistence::subscriptions::MongoSubscriptions;
-use notification::domain::{PreferenceUpdate, WebPushSubscription};
-use notification::service::ports::{PreferenceStore, SubscriptionStore};
+use notification::domain::{Notification, PreferenceUpdate, Severity, WebPushSubscription};
+use notification::service::ports::{
+    AlertHistory, Clock, PreferenceStore, SubscriptionStore, SystemClock,
+};
 
 async fn stores() -> (MongoSubscriptions, MongoPreferences) {
     let database = common::fresh_database("notification_test_").await;
@@ -281,4 +284,105 @@ async fn records_known_only_by_name_are_dropped_with_their_unique_index() {
             .unwrap();
     }
     assert_eq!(records.count_documents(doc! {}).await.unwrap(), 2);
+}
+
+const MINUTE: i64 = 60_000;
+
+fn alert(domain: &str, metric: &str, at: i64) -> Notification {
+    Notification {
+        metric: Some(metric.to_string()),
+        ..notification::domain::notification(
+            format!("{domain}-{metric}-{at}"),
+            at,
+            Severity::Danger,
+            "title",
+            "message",
+            domain,
+        )
+    }
+}
+
+fn wanted(domain: &str, metrics: &[&str]) -> (String, Vec<String>) {
+    let metrics = metrics.iter().map(|metric| metric.to_string()).collect();
+    (domain.to_string(), metrics)
+}
+
+#[tokio::test]
+async fn a_breach_is_one_row_until_it_stays_silent_for_over_ten_minutes() {
+    let alerts = MongoAlerts::new(&common::fresh_database("notification_alerts_").await);
+    // a real time: MongoDB would delete an old one during the test
+    let start = SystemClock.now_millis() - 60 * MINUTE;
+    let keep = async |minute: i64| {
+        let at = start + minute * MINUTE;
+        let sent = alert("eng", "temperature", at);
+        (alerts.keep("r1", &sent).await.unwrap(), sent)
+    };
+
+    let (first, first_sent) = keep(0).await;
+    let (repeat, repeat_sent) = keep(10).await;
+    let (later, later_sent) = keep(21).await;
+
+    assert_eq!(first.breach_id.as_ref(), Some(&first_sent.id));
+    assert_eq!(first.since.as_ref(), Some(&first_sent.timestamp));
+    let expected_repeat = Notification {
+        breach_id: first.breach_id,
+        since: first.since,
+        ..repeat_sent
+    };
+    assert_eq!(repeat, expected_repeat);
+    assert_eq!(later.breach_id.as_ref(), Some(&later_sent.id));
+    assert_eq!(later.since.as_ref(), Some(&later_sent.timestamp));
+    let listed = alerts
+        .latest(&[wanted("eng", &["temperature"])])
+        .await
+        .unwrap();
+    assert_eq!(listed, [later, expected_repeat]);
+}
+
+#[tokio::test]
+async fn a_breach_is_kept_apart_per_domain_and_listed_only_where_its_metric_is_wanted() {
+    let alerts = MongoAlerts::new(&common::fresh_database("notification_alerts_").await);
+    let now = SystemClock.now_millis();
+    for (index, (domain, metric)) in [
+        ("eng", "temperature"),
+        ("eng", "co2"),
+        ("ops", "temperature"),
+        ("ops", "co2"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = now + index as i64;
+        let sent = alert(domain, metric, at);
+        alerts.keep(metric, &sent).await.unwrap();
+    }
+
+    let listed = alerts
+        .latest(&[
+            wanted("eng", &["temperature"]),
+            wanted("ops", &["co2"]),
+            wanted("hr", &[]),
+        ])
+        .await
+        .unwrap();
+
+    let ids: Vec<_> = listed.iter().map(|alert| alert.id.clone()).collect();
+    assert_eq!(
+        ids,
+        [
+            format!("ops-co2-{}", now + 3),
+            format!("eng-temperature-{now}")
+        ]
+    );
+    assert!(alerts.latest(&[]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_last_time_an_account_looked_is_kept_per_account() {
+    let alerts = MongoAlerts::new(&common::fresh_database("notification_alerts_").await);
+
+    alerts.mark_seen("ada").await.unwrap();
+
+    assert!(alerts.seen_until("ada").await.unwrap().is_some());
+    assert_eq!(alerts.seen_until("grace").await.unwrap(), None);
 }

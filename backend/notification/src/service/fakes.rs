@@ -8,8 +8,8 @@ use crate::domain::{
     AccountPreferences, Notification, Preference, PreferenceUpdate, WebPushSubscription,
 };
 use crate::service::ports::{
-    Clock, Cooldown, DomainDirectory, MemberDirectory, NotificationBus, PreferenceStore,
-    PushOutcome, PushSender, SubscriptionStore,
+    AlertHistory, Clock, Cooldown, DomainDirectory, MemberDirectory, NotificationBus,
+    PreferenceStore, PushOutcome, PushSender, SubscriptionStore,
 };
 
 #[derive(Default)]
@@ -129,6 +129,63 @@ impl NotificationBus for RecordingBus {
             anyhow::bail!("Redis is down");
         }
         self.published.lock().unwrap().push(notification.clone());
+        Ok(())
+    }
+}
+
+/// One breach per key and domain that never ends: only MongoDB's store knows the time.
+#[derive(Default)]
+pub struct InMemoryHistory {
+    pub breaches: Mutex<Vec<(String, Notification)>>,
+    pub seen: Mutex<HashSet<String>>,
+    pub fails: AtomicBool,
+}
+
+#[async_trait]
+impl AlertHistory for InMemoryHistory {
+    async fn keep(&self, key: &str, sent: &Notification) -> anyhow::Result<Notification> {
+        if self.fails.load(Ordering::Relaxed) {
+            anyhow::bail!("MongoDB is down");
+        }
+        let mut breaches = self.breaches.lock().unwrap();
+        let open = breaches
+            .iter()
+            .position(|(known, last)| known == key && last.domain_name == sent.domain_name)
+            .map(|index| breaches.remove(index).1);
+        let (breach_id, since) = match open {
+            Some(last) => (last.breach_id, last.since),
+            None => (Some(sent.id.clone()), Some(sent.timestamp.clone())),
+        };
+        let kept = Notification {
+            breach_id,
+            since,
+            ..sent.clone()
+        };
+        breaches.push((key.to_string(), kept.clone()));
+        Ok(kept)
+    }
+
+    async fn latest(&self, wanted: &[(String, Vec<String>)]) -> anyhow::Result<Vec<Notification>> {
+        let mut listed: Vec<Notification> = Vec::new();
+        for (_, last) in self.breaches.lock().unwrap().iter().rev() {
+            let metric = last.metric.clone().unwrap();
+            if wanted
+                .iter()
+                .any(|(domain, metrics)| *domain == last.domain_name && metrics.contains(&metric))
+            {
+                listed.push(last.clone());
+            }
+        }
+        Ok(listed)
+    }
+
+    async fn seen_until(&self, account_id: &str) -> anyhow::Result<Option<String>> {
+        let seen = self.seen.lock().unwrap().contains(account_id);
+        Ok(seen.then(|| "2025-09-07T13:22:00.000Z".to_string()))
+    }
+
+    async fn mark_seen(&self, account_id: &str) -> anyhow::Result<()> {
+        self.seen.lock().unwrap().insert(account_id.to_string());
         Ok(())
     }
 }

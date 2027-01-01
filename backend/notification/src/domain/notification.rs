@@ -6,6 +6,8 @@ use time::macros::format_description;
 pub use notification_schema::{NOTIFICATIONS_CHANNEL, Notification, Severity};
 pub use telemetry_schema::{ALERTS_DLQ_TOPIC, ALERTS_TOPIC};
 pub const COOLDOWN_SECONDS: u64 = 300;
+/// A breach alerts once per cooldown while it lasts, so a longer silence means it ended.
+pub const BREACH_GAP_MILLIS: i64 = 2 * COOLDOWN_SECONDS as i64 * 1000;
 
 const JS_ISO: &[BorrowedFormatItem] =
     format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
@@ -34,6 +36,8 @@ pub fn notification(
         timestamp: iso8601(at_millis),
         domain_name: domain_name.to_string(),
         metric: None,
+        breach_id: None,
+        since: None,
         icon: None,
     }
 }
@@ -66,6 +70,15 @@ pub fn breach_cooldown_key(alert: &AlertEvent) -> String {
         or_unknown(&alert.building_id),
         or_unknown(&alert.room_id)
     )
+}
+
+/// What tells two breaches in one domain apart; too hot and too cold are two.
+pub fn breach_key(alert: &AlertEvent) -> String {
+    let side = match alert.direction {
+        BoundDirection::Above => "above",
+        BoundDirection::Below => "below",
+    };
+    format!("{}:{side}", breach_cooldown_key(alert))
 }
 
 pub fn breach_push_title(alert: &AlertEvent) -> String {

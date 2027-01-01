@@ -4,6 +4,7 @@ use std::env;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
+use notification::adapters::driven::persistence::alerts::MongoAlerts;
 use notification::adapters::driven::persistence::db;
 use notification::adapters::driven::persistence::preferences::MongoPreferences;
 use notification::adapters::driven::persistence::subscriptions::MongoSubscriptions;
@@ -14,6 +15,7 @@ use notification::adapters::driven::twin::TwinDirectory;
 use notification::adapters::driving::alert_listener;
 use notification::build_router;
 use notification::service::alerts::Alerts;
+use notification::service::history::History;
 use notification::service::ports::SystemClock;
 use notification::service::preferences::Preferences;
 use notification::service::push::Push;
@@ -80,6 +82,11 @@ async fn main() {
         stored_preferences.clone(),
         sender,
     ));
+    let stored_alerts = Arc::new(MongoAlerts::new(&database));
+    let history = Arc::new(History {
+        alerts: stored_alerts.clone(),
+        preferences: stored_preferences.clone(),
+    });
     let preferences = Arc::new(Preferences::new(subscriptions, stored_preferences));
     let alerts = Arc::new(Alerts::new(
         bus.clone(),
@@ -87,12 +94,14 @@ async fn main() {
         Arc::new(TwinDirectory::new(twin_url)),
         Arc::new(members),
         push,
+        stored_alerts,
         Arc::new(SystemClock),
     ));
 
     tokio::spawn(alert_listener::listen(brokers, alerts));
 
     let state = AppState {
+        history,
         preferences,
         vapid_public_key,
     };

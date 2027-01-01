@@ -4,10 +4,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use telemetry_schema::AlertEvent;
 
 use crate::domain::{
-    COOLDOWN_SECONDS, Notification, Severity, breach_cooldown_key, breach_message,
+    COOLDOWN_SECONDS, Notification, Severity, breach_cooldown_key, breach_key, breach_message,
     breach_push_title, notification,
 };
-use crate::service::ports::{Clock, Cooldown, DomainDirectory, MemberDirectory, NotificationBus};
+use crate::service::ports::{
+    AlertHistory, Clock, Cooldown, DomainDirectory, MemberDirectory, NotificationBus,
+};
 use crate::service::push::Push;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,7 @@ pub struct Alerts {
     domain_directory: Arc<dyn DomainDirectory>,
     member_directory: Arc<dyn MemberDirectory>,
     push: Arc<Push>,
+    history: Arc<dyn AlertHistory>,
     clock: Arc<dyn Clock>,
     sent_count: AtomicU64,
 }
@@ -50,6 +53,7 @@ impl Alerts {
         domain_directory: Arc<dyn DomainDirectory>,
         member_directory: Arc<dyn MemberDirectory>,
         push: Arc<Push>,
+        history: Arc<dyn AlertHistory>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Alerts {
@@ -58,6 +62,7 @@ impl Alerts {
             domain_directory,
             member_directory,
             push,
+            history,
             clock,
             sent_count: AtomicU64::new(0),
         }
@@ -131,13 +136,22 @@ impl Alerts {
         }
 
         let title = breach_push_title(alert);
+        let key = breach_key(alert);
         for (domain_name, devices) in &audiences {
             let now = self.clock.now_millis();
             // the counter keeps ids apart when several messages share a millisecond
             let id = format!("{now}-{}", self.sent_count.fetch_add(1, Ordering::Relaxed));
-            let sent = Notification {
+            let unkept = Notification {
                 metric: Some(alert.metric.clone()),
                 ..notification(id, now, Severity::Danger, &title, &message, domain_name)
+            };
+            let sent = match self.history.keep(&key, &unkept).await {
+                Ok(kept) => kept,
+                // hearing about a breach now matters more than finding it in the bell later
+                Err(e) => {
+                    log::error!("[Event] Failed to store the alert {key}: {e:?}");
+                    unkept
+                }
             };
             self.bus.publish(&sent).await?;
             self.push.send(&sent, devices).await;
@@ -165,8 +179,8 @@ mod tests {
         AccountPreferences, Preference, SubscriptionKeys, TEMPERATURE, WebPushSubscription,
     };
     use crate::service::fakes::{
-        FrozenClock, InMemoryCooldown, InMemoryPreferences, InMemorySubscriptions, RecordingBus,
-        RecordingSender, StubDirectory, StubMembers,
+        FrozenClock, InMemoryCooldown, InMemoryHistory, InMemoryPreferences, InMemorySubscriptions,
+        RecordingBus, RecordingSender, StubDirectory, StubMembers,
     };
 
     const NOW: i64 = 1_700_000_000_000;
@@ -176,6 +190,7 @@ mod tests {
         bus: Arc<RecordingBus>,
         cooldown: Arc<InMemoryCooldown>,
         directory: Arc<StubDirectory>,
+        history: Arc<InMemoryHistory>,
         preferences: Arc<InMemoryPreferences>,
         sender: Arc<RecordingSender>,
     }
@@ -195,6 +210,7 @@ mod tests {
         let bus = Arc::new(RecordingBus::default());
         let cooldown = Arc::new(InMemoryCooldown::default());
         let directory = Arc::new(directory);
+        let history = Arc::new(InMemoryHistory::default());
 
         *preferences.records.lock().unwrap() = vec![AccountPreferences {
             account_id: "ada".to_string(),
@@ -230,11 +246,13 @@ mod tests {
                 directory.clone(),
                 Arc::new(members),
                 push,
+                history.clone(),
                 Arc::new(FrozenClock(now)),
             ),
             bus,
             cooldown,
             directory,
+            history,
             preferences,
             sender,
         }
@@ -344,6 +362,63 @@ mod tests {
         assert_eq!(published[0].metric.as_deref(), Some("temperature"));
         assert_eq!(fixture.sender.endpoints(), vec!["https://push/ada"]);
         assert_eq!(fixture.sender.sent.lock().unwrap()[0].1, published[0]);
+    }
+
+    #[tokio::test]
+    async fn a_breach_that_goes_on_keeps_its_id_and_start_in_a_new_message() {
+        let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
+        fixture.alerts.on_breach(&breach()).await;
+        fixture
+            .cooldown
+            .release("alert:temperature:b1:r1")
+            .await
+            .unwrap();
+
+        fixture
+            .alerts
+            .on_breach(&breach_of("temperature", 41.0))
+            .await;
+
+        let published = published(&fixture);
+        assert_ne!(published[0].id, published[1].id);
+        assert_eq!(published[0].breach_id, Some(published[0].id.clone()));
+        assert_eq!(published[1].breach_id, published[0].breach_id);
+        assert_eq!(published[1].since, published[0].since);
+        assert_eq!(fixture.history.breaches.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn too_hot_and_too_cold_are_two_breaches() {
+        let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
+        let too_cold = AlertEvent {
+            direction: telemetry_schema::BoundDirection::Below,
+            ..temperature()
+        };
+        fixture.alerts.on_breach(&breach()).await;
+        fixture
+            .cooldown
+            .release("alert:temperature:b1:r1")
+            .await
+            .unwrap();
+
+        fixture
+            .alerts
+            .on_breach(&serde_json::to_string(&too_cold).unwrap())
+            .await;
+
+        assert_eq!(fixture.history.breaches.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_alert_that_cannot_be_stored_is_delivered_all_the_same() {
+        let fixture = fixture(StubDirectory::returning("b1", &["domain-a"]));
+        fixture.history.fails.store(true, Ordering::Relaxed);
+
+        let outcome = fixture.alerts.on_breach(&breach()).await;
+
+        assert_eq!(outcome, BreachOutcome::Delivered);
+        assert_eq!(published(&fixture)[0].breach_id, None);
+        assert_eq!(fixture.sender.endpoints(), vec!["https://push/ada"]);
     }
 
     #[tokio::test]

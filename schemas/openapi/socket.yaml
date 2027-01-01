@@ -156,6 +156,8 @@ components:
             timestamp: '2026-11-08T10:15:00.000Z'
             domainName: acme
             metric: temperature
+            breachId: 1762596900000-0
+            since: '2026-11-08T10:15:00.000Z'
 
     Telemetry:
       name: telemetry
@@ -217,6 +219,14 @@ components:
           enum: [temperature, people_count, co2, indoor_aqi, humidity]
           description: Set on threshold breaches only. The browser hides one whose metric the account switched off.
         icon: { type: string }
+        breachId:
+          type: string
+          minLength: 1
+          description: Set on threshold breaches only. The same on every message of one breach.
+        since:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$'
+          description: Set with `breachId`. When the breach began.
 
     TelemetryEnvelope:
       type: object

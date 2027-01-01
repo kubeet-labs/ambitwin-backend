@@ -13,7 +13,7 @@ Ports & Adapters, enforced by `tests/architecture_fitness.rs` — read it before
 | Path | Holds |
 |---|---|
 | `src/domain/` | `notification()` (builds `notification_schema::Notification`), `Audience`, preferences, subscriptions, identity. No framework, no `crate::{service,adapters}`. |
-| `src/service/` | `alerts`, `push`, `preferences` + `ports.rs`. No framework, no adapters. `fakes.rs` = doubles. |
+| `src/service/` | `alerts`, `history`, `push`, `preferences` + `ports.rs`. No framework, no adapters. `fakes.rs` = doubles. |
 | `src/adapters/driving/` | HTTP API + `alert_listener.rs` (Kafka). Must not reach into `driven`. |
 | `src/adapters/driven/` | Mongo persistence, Web Push sender, Redis bus, twin client, tenancy client. |
 
@@ -45,6 +45,14 @@ a message. `Audience::permits` decides which domains a caller may set preference
 `Unrestricted` means every domain. A breach's bell message carries
 `metric` and goes to the whole domain room; the browser hides it for accounts that switched
 that metric off. Push and bell apply one rule, here and in the frontend respectively.
+
+**One breach, one stored row.** An alert within `BREACH_GAP_MILLIS` (10 minutes) of the last one for
+the same domain, metric, building, room and side updates that row and keeps its `breachId` and
+`since`; the message `id` is always new. A row that cannot be stored never stops the alert: it goes
+out without those two fields. MongoDB deletes a row 30 days after its last message.
+
+**`GET /alerts` applies the bell's rule on the server**: domains the caller belongs to now, metrics
+switched on there. `POST /alerts/seen` stores one time per account, not a flag per alert.
 
 **Membership is checked twice.** When a choice is saved (`require_membership`, from the token) and
 again at each alert (`MemberDirectory`, a signed call to tenancy, never cached): a stored choice

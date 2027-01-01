@@ -10,6 +10,7 @@ use serde_json::Value;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use notification::adapters::driven::persistence::alerts::MongoAlerts;
 use notification::adapters::driven::persistence::preferences::MongoPreferences;
 use notification::adapters::driven::persistence::subscriptions::MongoSubscriptions;
 use notification::adapters::driven::push::WebPushSender;
@@ -106,6 +107,7 @@ async fn alerts(twin_url: String) -> (Arc<Alerts>, Arc<RedisBus>) {
             Arc::new(TwinDirectory::new(twin_url)),
             Arc::new(members),
             push,
+            Arc::new(MongoAlerts::new(&database)),
             Arc::new(SystemClock),
         )),
         bus,

@@ -131,6 +131,25 @@ pub async fn update_preference(
     Ok(Json(json!({ "success": true })))
 }
 
+pub async fn get_alerts(
+    State(state): State<AppState>,
+    claims: GatewayClaims,
+) -> Result<impl IntoResponse, DomainError> {
+    let (alerts, seen_until) = state
+        .history
+        .of_account(claims.account_id(), &Audience::of(&claims))
+        .await?;
+    Ok(Json(json!({ "alerts": alerts, "seenUntil": seen_until })))
+}
+
+pub async fn mark_alerts_seen(
+    State(state): State<AppState>,
+    claims: GatewayClaims,
+) -> Result<StatusCode, DomainError> {
+    state.history.mark_seen(claims.account_id()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,12 +161,15 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::domain::CLAIMS_HEADER;
-    use crate::service::fakes::{InMemoryPreferences, InMemorySubscriptions};
+    use crate::service::fakes::{InMemoryHistory, InMemoryPreferences, InMemorySubscriptions};
+    use crate::service::history::History;
+    use crate::service::ports::AlertHistory;
     use crate::service::preferences::Preferences;
     use crate::state::AppState;
 
     struct Harness {
         state: AppState,
+        history: Arc<InMemoryHistory>,
         subscriptions: Arc<InMemorySubscriptions>,
         stored: Arc<InMemoryPreferences>,
     }
@@ -156,15 +178,45 @@ mod tests {
         let subscriptions = Arc::new(InMemorySubscriptions::default());
         let stored = Arc::new(InMemoryPreferences::default());
         let preferences = Arc::new(Preferences::new(subscriptions.clone(), stored.clone()));
+        let history = Arc::new(InMemoryHistory::default());
 
         Harness {
             state: AppState {
+                history: Arc::new(History {
+                    alerts: history.clone(),
+                    preferences: stored.clone(),
+                }),
                 preferences,
                 vapid_public_key: "BPublicKey".to_string(),
             },
+            history,
             subscriptions,
             stored,
         }
+    }
+
+    const ALERTS_WIRE: &str =
+        include_str!("../../../../../../schemas/fixtures/notification-alerts.json");
+
+    /// The two messages of the fixture's breach.
+    async fn keep_breach(harness: &Harness) {
+        let wire: Value = serde_json::from_str(ALERTS_WIRE).unwrap();
+        let last: crate::domain::Notification =
+            serde_json::from_value(wire["response"]["alerts"][0].clone()).unwrap();
+        let first = crate::domain::Notification {
+            id: last.breach_id.clone().unwrap(),
+            timestamp: last.since.clone().unwrap(),
+            ..last.clone()
+        };
+        for sent in [first, last] {
+            harness.history.keep("k", &sent).await.unwrap();
+        }
+    }
+
+    async fn switch(harness: &Harness, metric: &str, enabled: bool) {
+        let body = serde_json::json!({ "domainName": "eng", "type": metric, "enabled": enabled });
+        let (status, _) = call(&harness.state, post("/preferences", Some("ada"), body)).await;
+        assert_eq!(status, StatusCode::OK);
     }
 
     impl Harness {
@@ -242,6 +294,63 @@ mod tests {
             "endpoint": "https://fcm.googleapis.com/fcm/send/1",
             "keys": { "p256dh": "key", "auth": "auth" }
         })
+    }
+
+    #[tokio::test]
+    async fn a_reload_finds_the_breach_as_the_wire_fixture_records_it() {
+        let harness = harness();
+        let wire: Value = serde_json::from_str(ALERTS_WIRE).unwrap();
+        switch(&harness, "temperature", true).await;
+        let (_, before) = call(&harness.state, get("/alerts", Some("ada"))).await;
+        assert_eq!(before, wire["neverSeen"]);
+        keep_breach(&harness).await;
+
+        let seen = post("/alerts/seen", Some("ada"), Value::Null);
+        assert_eq!(call(&harness.state, seen).await.0, StatusCode::NO_CONTENT);
+
+        let (status, body) = call(&harness.state, get("/alerts", Some("ada"))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, wire["response"]);
+    }
+
+    #[tokio::test]
+    async fn a_metric_switched_off_is_not_listed() {
+        let harness = harness();
+        switch(&harness, "temperature", false).await;
+        switch(&harness, "co2", true).await;
+        keep_breach(&harness).await;
+
+        let (_, body) = call(&harness.state, get("/alerts", Some("ada"))).await;
+
+        assert_eq!(body["alerts"], serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn someone_who_left_the_domain_no_longer_lists_its_alerts() {
+        let harness = harness();
+        switch(&harness, "temperature", true).await;
+        keep_breach(&harness).await;
+
+        let request = Request::builder()
+            .uri("/alerts")
+            .header(CLAIMS_HEADER, claims_header_for("ada", &["ops"]))
+            .body(Body::empty())
+            .unwrap();
+        let (_, body) = call(&harness.state, request).await;
+
+        assert_eq!(body["alerts"], serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_alerts_need_an_account() {
+        let harness = harness();
+        for request in [
+            get("/alerts", None),
+            post("/alerts/seen", None, Value::Null),
+        ] {
+            let (status, _) = call(&harness.state, request).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
     }
 
     #[tokio::test]
