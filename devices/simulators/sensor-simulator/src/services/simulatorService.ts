@@ -4,7 +4,7 @@ import {
   type ISignalReading,
   type IBuilding,
   type ISimulatedSensor,
-} from "../models/signal.js";
+} from "../models/signal.ts";
 
 type Reading = ISignalReading & { type: string };
 
