@@ -79,7 +79,8 @@
     "dockerfile": "backend/claims-gateway/Dockerfile",
     "depends_on": [
       "backend/libs/auth-contracts",
-      "backend/libs/auth-middleware"
+      "backend/libs/auth-middleware",
+      "schemas/fixtures"
     ]
   },
   {

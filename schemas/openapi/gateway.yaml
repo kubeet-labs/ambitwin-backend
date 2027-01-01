@@ -24,6 +24,8 @@ tags:
     description: Start, slide and end a session
   - name: Profile
     description: The caller's own Keycloak account
+  - name: Members
+    description: Who belongs to a domain, with names from Keycloak
   - name: Edge
     description: Called by the edge and by services, not by the browser
 
@@ -94,6 +96,32 @@ components:
           type: string
           description: Avatar URL; an empty string when the account has none.
           example: ''
+
+    MembersPage:
+      type: object
+      required: [members, hasMore]
+      properties:
+        members:
+          type: array
+          description: At most 50, oldest member first.
+          items:
+            type: object
+            required: [accountId, name, email, role, joinedAt]
+            properties:
+              accountId: { type: string, format: uuid, example: 3f2c1d0e-4b5a-4c6d-8e7f-9a0b1c2d3e4f }
+              name:
+                type: string
+                description: Empty when the Keycloak account is gone.
+                example: Ada Lovelace
+              email:
+                type: string
+                description: Empty when the Keycloak account is gone. Not verified.
+                example: ada@acme.io
+              role:
+                type: string
+                enum: [admin, business_admin, business_staff, standard_customer]
+              joinedAt: { type: string, format: date-time }
+        hasMore: { type: boolean, description: Another page follows. }
 
   responses:
     Token:
@@ -327,6 +355,37 @@ paths:
           description: The Keycloak account is gone.
           content: { text/plain: { schema: { type: string }, example: "account not found\n" } }
         '422': { $ref: '#/components/responses/WeakPassword' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /domains/{domain}/members:
+    get:
+      tags: [Members]
+      summary: List the members of a domain
+      description: |
+        For whoever manages the domain now: tenancy reads the caller's role from its database, not
+        from the token. To remove a member call `DELETE /tenancy/domains/{domain}/members/{accountId}`.
+      parameters:
+        - in: path
+          name: domain
+          required: true
+          schema: { type: string, example: acme }
+        - in: query
+          name: offset
+          description: How many members to skip, that is the members already read.
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: One page of members.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MembersPage' }
+        '400':
+          description: '`offset` is negative or not a number.'
+          content: { text/plain: { schema: { type: string }, example: "offset must be a positive number or 0\n" } }
+        '401': { $ref: '#/components/responses/NotAuthenticated' }
+        '403':
+          description: The caller does not manage this domain, or it does not exist.
+          content: { text/plain: { schema: { type: string }, example: "forbidden\n" } }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /verify:

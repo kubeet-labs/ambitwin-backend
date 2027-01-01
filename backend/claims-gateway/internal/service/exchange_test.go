@@ -37,6 +37,10 @@ func (f *fakeTenancy) Provision(_ context.Context, req service.ProvisionRequest)
 	return f.provisionErr
 }
 
+func (f *fakeTenancy) MembersPage(context.Context, string, string, int) (service.MembersPage, error) {
+	return service.MembersPage{}, nil
+}
+
 type fakeSigner struct {
 	lastClaims authcontracts.StandardClaims
 }

@@ -40,6 +40,7 @@ type Membership struct {
 	Role       string
 	ExternalID string
 	JoinedVia  string // "self-idp" | "invite" | "local"
+	JoinedAt   time.Time
 }
 
 type Store interface {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	authcontracts "github.com/NickGhignatti/ambitwin/server/auth-contracts"
@@ -25,27 +26,43 @@ func New(baseURL string, secret []byte) *Client {
 }
 
 func (c *Client) MembershipsFor(ctx context.Context, accountID string) ([]authcontracts.Membership, error) {
-	membershipsURL := c.baseURL + "/internal/memberships?" + url.Values{"accountId": {accountID}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, membershipsURL, nil)
+	var out []authcontracts.Membership
+	_, err := c.get(ctx, "/internal/memberships", url.Values{"accountId": {accountID}}, &out)
+	return out, err
+}
+
+func (c *Client) MembersPage(ctx context.Context, managerID, domain string, offset int) (service.MembersPage, error) {
+	var page service.MembersPage
+	status, err := c.get(ctx, "/internal/members-page", url.Values{
+		"actorId": {managerID}, "domain": {domain}, "offset": {strconv.Itoa(offset)},
+	}, &page)
+	if status == http.StatusForbidden {
+		return service.MembersPage{}, service.ErrNotDomainManager
+	}
+	return page, err
+}
+
+// get decodes a 200 answer into decoded; any other status is an error, returned with the status.
+func (c *Client) get(ctx context.Context, path string, query url.Values, decoded any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path+"?"+query.Encode(), nil)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	authcontracts.SignRequest(req, c.secret, nil)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("tenancy unreachable: %w", err)
+		return 0, fmt.Errorf("tenancy unreachable: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("tenancy returned %d", resp.StatusCode)
+		return resp.StatusCode, fmt.Errorf("tenancy returned %d", resp.StatusCode)
 	}
-	var out []authcontracts.Membership
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("decoding memberships: %w", err)
+	if err := json.NewDecoder(resp.Body).Decode(decoded); err != nil {
+		return resp.StatusCode, fmt.Errorf("decoding %s: %w", path, err)
 	}
-	return out, nil
+	return resp.StatusCode, nil
 }
 
 func (c *Client) Provision(ctx context.Context, in service.ProvisionRequest) error {

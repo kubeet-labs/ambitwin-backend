@@ -132,7 +132,7 @@ func TestMembershipsFor_FailuresAreErrorsNotAnEmptyList(t *testing.T) {
 
 		_, err := tenancyclient.New(srv.URL, []byte(secret)).MembershipsFor(context.Background(), "acc-1")
 
-		if err == nil || !strings.Contains(err.Error(), "decoding memberships") {
+		if err == nil || !strings.Contains(err.Error(), "decoding /internal/memberships") {
 			t.Fatalf("got %v, want a decode error", err)
 		}
 	})
@@ -159,4 +159,40 @@ func TestProvision_TransportFailuresAreReported(t *testing.T) {
 			t.Fatal("got nil, want a request-construction error")
 		}
 	})
+}
+
+func TestMembersPage_SignsRequestAndParsesResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if r.URL.Path != "/internal/members-page" || query.Get("actorId") != "acc-1" ||
+			query.Get("domain") != "acme & sons" || query.Get("offset") != "50" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		if !authcontracts.VerifyRequest(r, []byte(secret), nil) {
+			t.Error("bad signature")
+		}
+		_, _ = io.WriteString(w, `{"members":[{"accountId":"acc-2","role":"business_staff","joinedAt":"2026-10-02T08:05:00Z"}],"hasMore":true}`)
+	}))
+	defer srv.Close()
+
+	page, err := tenancyclient.New(srv.URL, []byte(secret)).MembersPage(context.Background(), "acc-1", "acme & sons", 50)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !page.HasMore || len(page.Members) != 1 || page.Members[0].AccountID != "acc-2" ||
+		page.Members[0].Role != "business_staff" || page.Members[0].JoinedAt.IsZero() {
+		t.Fatalf("got %+v", page)
+	}
+}
+
+func TestMembersPage_403ReturnsErrNotDomainManager(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	_, err := tenancyclient.New(srv.URL, []byte(secret)).MembersPage(context.Background(), "acc-1", "acme", 0)
+	if !errors.Is(err, service.ErrNotDomainManager) {
+		t.Fatalf("got %v, want ErrNotDomainManager", err)
+	}
 }
