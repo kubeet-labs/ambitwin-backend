@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/agent-v0.6.1-alpha...agent-v0.6.2-alpha) (2027-01-01)
+
+
+### Bug Fixes
+
+* stop running agent, collector and simulators as root ([#730](https://github.com/kubeet-labs/ambitwin-backend/issues/730)) ([edc5379](https://github.com/kubeet-labs/ambitwin-backend/commit/edc53793f3fb1117f0ddc95d5285bc555f25720c))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/agent-v0.6.0-alpha...agent-v0.6.1-alpha) (2026-12-22)
 
 

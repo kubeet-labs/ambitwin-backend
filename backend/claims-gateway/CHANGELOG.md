@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/claims-gateway-v0.6.1-alpha...claims-gateway-v0.6.2-alpha) (2027-01-01)
+
+
+### Features
+
+* **members:** list the members of a domain with their names ([#759](https://github.com/kubeet-labs/ambitwin-backend/issues/759)) ([7f94ba0](https://github.com/kubeet-labs/ambitwin-backend/commit/7f94ba030fb8758c8b18ddedd45b76c0082953fc))
+
+
+### Bug Fixes
+
+* **gateway:** cap request bodies at 64 KiB and 30 s in the Go services ([#719](https://github.com/kubeet-labs/ambitwin-backend/issues/719)) ([bdfa342](https://github.com/kubeet-labs/ambitwin-backend/commit/bdfa342036a16ae476be19d88663e7c216ab3a4c))
+* **gateway:** end sessions in Keycloak and check them on every renewal ([#717](https://github.com/kubeet-labs/ambitwin-backend/issues/717)) ([3eb1943](https://github.com/kubeet-labs/ambitwin-backend/commit/3eb1943b1fae2d95453ec91b543209ee6a2c4c0a))
+* **gateway:** lock out password guessing and refuse weak passwords ([#716](https://github.com/kubeet-labs/ambitwin-backend/issues/716)) ([84f2205](https://github.com/kubeet-labs/ambitwin-backend/commit/84f2205c4ab11832a0b724a75c062e451e2f6268))
+* **gateway:** read memberships again when the profile changes ([#708](https://github.com/kubeet-labs/ambitwin-backend/issues/708)) ([672fb66](https://github.com/kubeet-labs/ambitwin-backend/commit/672fb66042f98776e77564bf8fad8c0b4683923e))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/claims-gateway-v0.6.0-alpha...claims-gateway-v0.6.1-alpha) (2026-12-22)
 
 

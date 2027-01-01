@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/notification-v0.6.1-alpha...notification-v0.6.2-alpha) (2027-01-01)
+
+
+### Features
+
+* **notification:** keep alerts for 30 days, one per breach ([#761](https://github.com/kubeet-labs/ambitwin-backend/issues/761)) ([7001280](https://github.com/kubeet-labs/ambitwin-backend/commit/7001280f3b159c6dc4c6829e72e95caf1baa1fa6))
+
+
+### Bug Fixes
+
+* never mute an alert nobody received ([#725](https://github.com/kubeet-labs/ambitwin-backend/issues/725)) ([3b609a8](https://github.com/kubeet-labs/ambitwin-backend/commit/3b609a867966b855e29a70131f9975b519318ff1))
+* **notification:** drop the account name from the preferences route ([#756](https://github.com/kubeet-labs/ambitwin-backend/issues/756)) ([0949d2e](https://github.com/kubeet-labs/ambitwin-backend/commit/0949d2ebbf2500dd9d5368957373002299fb03ad))
+* **notification:** push alerts only to current domain members ([#687](https://github.com/kubeet-labs/ambitwin-backend/issues/687)) ([0a4bd63](https://github.com/kubeet-labs/ambitwin-backend/commit/0a4bd636d587dc48ed4c06f62dbbd603d4221ec6))
+* reconnect telemetry and notification to Redis ([#722](https://github.com/kubeet-labs/ambitwin-backend/issues/722)) ([9301a13](https://github.com/kubeet-labs/ambitwin-backend/commit/9301a13f961792fc6e4a19a37361dacf98cac13b))
+* **twin:** find the owners of a building by id only ([#751](https://github.com/kubeet-labs/ambitwin-backend/issues/751)) ([b51df3a](https://github.com/kubeet-labs/ambitwin-backend/commit/b51df3adee2d0de977ede39587af95df02a526cb))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/notification-v0.6.0-alpha...notification-v0.6.1-alpha) (2026-12-22)
 
 

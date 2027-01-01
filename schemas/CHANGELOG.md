@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.4.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/schemas-v0.4.0-alpha...schemas-v0.4.1-alpha) (2027-01-01)
+
+
+### Features
+
+* **members:** list the members of a domain with their names ([#759](https://github.com/kubeet-labs/ambitwin-backend/issues/759)) ([7f94ba0](https://github.com/kubeet-labs/ambitwin-backend/commit/7f94ba030fb8758c8b18ddedd45b76c0082953fc))
+* **notification:** keep alerts for 30 days, one per breach ([#761](https://github.com/kubeet-labs/ambitwin-backend/issues/761)) ([7001280](https://github.com/kubeet-labs/ambitwin-backend/commit/7001280f3b159c6dc4c6829e72e95caf1baa1fa6))
+* register a building together with its starting thresholds ([#686](https://github.com/kubeet-labs/ambitwin-backend/issues/686)) ([f1db47a](https://github.com/kubeet-labs/ambitwin-backend/commit/f1db47a2874506b2bb99ca31c53ca967ec60fce9))
+
+
+### Bug Fixes
+
+* answer a dashboard save only once it is stored ([#727](https://github.com/kubeet-labs/ambitwin-backend/issues/727)) ([56fc663](https://github.com/kubeet-labs/ambitwin-backend/commit/56fc66365ed1d34676aadc0d6f09956762b5030d))
+* **gateway:** end sessions in Keycloak and check them on every renewal ([#717](https://github.com/kubeet-labs/ambitwin-backend/issues/717)) ([3eb1943](https://github.com/kubeet-labs/ambitwin-backend/commit/3eb1943b1fae2d95453ec91b543209ee6a2c4c0a))
+* **gateway:** lock out password guessing and refuse weak passwords ([#716](https://github.com/kubeet-labs/ambitwin-backend/issues/716)) ([84f2205](https://github.com/kubeet-labs/ambitwin-backend/commit/84f2205c4ab11832a0b724a75c062e451e2f6268))
+* never leave a domain without an administrator ([#728](https://github.com/kubeet-labs/ambitwin-backend/issues/728)) ([1f55676](https://github.com/kubeet-labs/ambitwin-backend/commit/1f5567633643f823a3402a6fe65f653ffd2d937c))
+* **notification:** drop the account name from the preferences route ([#756](https://github.com/kubeet-labs/ambitwin-backend/issues/756)) ([0949d2e](https://github.com/kubeet-labs/ambitwin-backend/commit/0949d2ebbf2500dd9d5368957373002299fb03ad))
+* **notification:** push alerts only to current domain members ([#687](https://github.com/kubeet-labs/ambitwin-backend/issues/687)) ([0a4bd63](https://github.com/kubeet-labs/ambitwin-backend/commit/0a4bd636d587dc48ed4c06f62dbbd603d4221ec6))
+* refuse readings dated outside the last 14 days ([#726](https://github.com/kubeet-labs/ambitwin-backend/issues/726)) ([757a891](https://github.com/kubeet-labs/ambitwin-backend/commit/757a891f4b32735cdd361406e2fcaeb4c6f1ebbf))
+* **telemetry:** refuse device commands outside their range ([#688](https://github.com/kubeet-labs/ambitwin-backend/issues/688)) ([b21a183](https://github.com/kubeet-labs/ambitwin-backend/commit/b21a183231a671990357ec08357ec72e42c2252e))
+* **telemetry:** send device commands only to listed addresses ([#711](https://github.com/kubeet-labs/ambitwin-backend/issues/711)) ([a09cd0f](https://github.com/kubeet-labs/ambitwin-backend/commit/a09cd0f06eea3b6de6a2ed6f2a9cc8414935c925))
+* **telemetry:** store limits in one statement and refuse a min above the max ([#752](https://github.com/kubeet-labs/ambitwin-backend/issues/752)) ([44b68e1](https://github.com/kubeet-labs/ambitwin-backend/commit/44b68e13babdeb080b1a32ea411159bd70d5f390))
+* **tenancy:** answer 400 to an unknown join policy ([#749](https://github.com/kubeet-labs/ambitwin-backend/issues/749)) ([0e5c892](https://github.com/kubeet-labs/ambitwin-backend/commit/0e5c8921f4cc0e405aeea72504c2b366608bf76e))
+* **tenancy:** let only its own people into a company-login domain ([#715](https://github.com/kubeet-labs/ambitwin-backend/issues/715)) ([90964f5](https://github.com/kubeet-labs/ambitwin-backend/commit/90964f527c58b14bd49ca326cc1dd01fc84212d2))
+* **tenancy:** list subdomains only to members of the parent ([#720](https://github.com/kubeet-labs/ambitwin-backend/issues/720)) ([51aadd7](https://github.com/kubeet-labs/ambitwin-backend/commit/51aadd761832a2f3e8d067eb5fb5fea8f79d5e88))
+* **tenancy:** read manager roles from the database ([#709](https://github.com/kubeet-labs/ambitwin-backend/issues/709)) ([e9259f3](https://github.com/kubeet-labs/ambitwin-backend/commit/e9259f3fa86a863980cc89b869a1bca6c25b2a87))
+* **twin:** find the owners of a building by id only ([#751](https://github.com/kubeet-labs/ambitwin-backend/issues/751)) ([b51df3a](https://github.com/kubeet-labs/ambitwin-backend/commit/b51df3adee2d0de977ede39587af95df02a526cb))
+* **twin:** let only its own editors remove an owner from a building ([#718](https://github.com/kubeet-labs/ambitwin-backend/issues/718)) ([235df21](https://github.com/kubeet-labs/ambitwin-backend/commit/235df218148f605a7b3fe9303fa3361b1b6d89c6))
+
 ## [0.4.0-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/schemas-v0.3.1-alpha...schemas-v0.4.0-alpha) (2026-12-23)
 
 

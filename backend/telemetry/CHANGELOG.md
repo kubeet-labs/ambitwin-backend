@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/telemetry-v0.7.0-alpha...telemetry-v0.7.1-alpha) (2027-01-01)
+
+
+### Features
+
+* register a building together with its starting thresholds ([#686](https://github.com/kubeet-labs/ambitwin-backend/issues/686)) ([f1db47a](https://github.com/kubeet-labs/ambitwin-backend/commit/f1db47a2874506b2bb99ca31c53ca967ec60fce9))
+
+
+### Bug Fixes
+
+* reconnect telemetry and notification to Redis ([#722](https://github.com/kubeet-labs/ambitwin-backend/issues/722)) ([9301a13](https://github.com/kubeet-labs/ambitwin-backend/commit/9301a13f961792fc6e4a19a37361dacf98cac13b))
+* refuse readings dated outside the last 14 days ([#726](https://github.com/kubeet-labs/ambitwin-backend/issues/726)) ([757a891](https://github.com/kubeet-labs/ambitwin-backend/commit/757a891f4b32735cdd361406e2fcaeb4c6f1ebbf))
+* start the stack and register users on a clean clone ([#672](https://github.com/kubeet-labs/ambitwin-backend/issues/672)) ([daa34ea](https://github.com/kubeet-labs/ambitwin-backend/commit/daa34ea113cfad7beb3afdb5fe3e32cedab29ab1))
+* **telemetry:** give each tp-simulator action its own path ([#685](https://github.com/kubeet-labs/ambitwin-backend/issues/685)) ([83c6787](https://github.com/kubeet-labs/ambitwin-backend/commit/83c6787a61e3c2e5aa99c63eb19d454edc85fabf))
+* **telemetry:** refuse device commands outside their range ([#688](https://github.com/kubeet-labs/ambitwin-backend/issues/688)) ([b21a183](https://github.com/kubeet-labs/ambitwin-backend/commit/b21a183231a671990357ec08357ec72e42c2252e))
+* **telemetry:** remember a building's domains per caller ([#713](https://github.com/kubeet-labs/ambitwin-backend/issues/713)) ([16c3581](https://github.com/kubeet-labs/ambitwin-backend/commit/16c358104511c3455ff0380b45157c5573be39e7))
+* **telemetry:** send device commands only to listed addresses ([#711](https://github.com/kubeet-labs/ambitwin-backend/issues/711)) ([a09cd0f](https://github.com/kubeet-labs/ambitwin-backend/commit/a09cd0f06eea3b6de6a2ed6f2a9cc8414935c925))
+* **telemetry:** store limits in one statement and refuse a min above the max ([#752](https://github.com/kubeet-labs/ambitwin-backend/issues/752)) ([44b68e1](https://github.com/kubeet-labs/ambitwin-backend/commit/44b68e13babdeb080b1a32ea411159bd70d5f390))
+
 ## [0.7.0-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/telemetry-v0.6.1-alpha...telemetry-v0.7.0-alpha) (2026-12-23)
 
 

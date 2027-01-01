@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.2-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/dashboard-v0.6.1-alpha...dashboard-v0.6.2-alpha) (2027-01-01)
+
+
+### Bug Fixes
+
+* answer a dashboard save only once it is stored ([#727](https://github.com/kubeet-labs/ambitwin-backend/issues/727)) ([56fc663](https://github.com/kubeet-labs/ambitwin-backend/commit/56fc66365ed1d34676aadc0d6f09956762b5030d))
+
+
+### Performance Improvements
+
+* **dashboard:** keep the metric catalog for an hour ([#755](https://github.com/kubeet-labs/ambitwin-backend/issues/755)) ([dbfab03](https://github.com/kubeet-labs/ambitwin-backend/commit/dbfab0393ab322d67dee0b643610298c094c88dd))
+
 ## [0.6.1-alpha](https://github.com/kubeet-labs/ambitwin-backend/compare/dashboard-v0.6.0-alpha...dashboard-v0.6.1-alpha) (2026-12-22)
 
 
