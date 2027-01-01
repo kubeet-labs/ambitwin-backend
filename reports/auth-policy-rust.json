@@ -1,0 +1,1 @@
+{"service":"auth-policy-rust","tool":"cargo-llvm-cov","commit":"2f345271c2f683975e101730b42e855caad64176","files":[{"path":"backend/libs/auth-policy-rust/src/lib.rs","lines_covered":116,"lines_total":119,"branches_covered":0,"branches_total":0,"uncovered":[[38,40]]}]}
