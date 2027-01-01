@@ -117,6 +117,23 @@ func (c *Client) GetUser(ctx context.Context, userID string) (email, name, pictu
 	}
 }
 
+func (c *Client) People(ctx context.Context, userIDs []string) (map[string]service.Person, error) {
+	var users []struct{ ID, Email, FirstName, LastName string }
+	query := url.Values{"search": {"id:" + strings.Join(userIDs, " ")}}
+	status, err := c.adminCall(ctx, http.MethodGet, "/users?"+query.Encode(), nil, &users)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("keycloak admin API returned %d", status)
+	}
+	people := make(map[string]service.Person, len(users))
+	for _, user := range users {
+		people[user.ID] = service.Person{Name: strings.TrimSpace(user.FirstName + " " + user.LastName), Email: user.Email}
+	}
+	return people, nil
+}
+
 func (c *Client) UpdateUser(ctx context.Context, userID, email, name string) error {
 	fields := map[string]any{}
 	if email != "" {

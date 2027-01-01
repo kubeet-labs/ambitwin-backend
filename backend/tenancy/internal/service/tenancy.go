@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -26,6 +27,9 @@ var (
 )
 
 const inviteCodeLifetime = 7 * 24 * time.Hour
+
+// claims-gateway puts every id of a page in one Keycloak URL, which has a length limit
+const membersPageSize = 50
 
 // grants stop at business_admin, the lowest manager role; admin comes only from the identity provider
 const (
@@ -395,6 +399,20 @@ func (s *Service) MemberIDs(ctx context.Context, domainName string) ([]string, e
 		accountIDs[i] = m.AccountID
 	}
 	return accountIDs, nil
+}
+
+// MembersPage lists the domain's members from offset on, oldest first, and says if others follow.
+// shortcut: reads them all and cuts the page here, move the cut into SQL once a domain has thousands
+func (s *Service) MembersPage(ctx context.Context, domainName string, offset int) (page []store.Membership, hasMore bool, err error) {
+	_, members, err := s.domainMembers(ctx, domainName)
+	if err != nil {
+		return nil, false, err
+	}
+	slices.SortFunc(members, func(a, b store.Membership) int {
+		return cmp.Or(a.JoinedAt.Compare(b.JoinedAt), cmp.Compare(a.AccountID, b.AccountID))
+	})
+	rest := members[min(offset, len(members)):]
+	return rest[:min(membersPageSize, len(rest))], len(rest) > membersPageSize, nil
 }
 
 func (s *Service) MembershipsFor(ctx context.Context, accountID string) ([]authcontracts.Membership, error) {

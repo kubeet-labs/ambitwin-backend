@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,12 +32,21 @@ func (f *fakeVerifier) Verify(context.Context, string) (service.IDTokenClaims, e
 	return f.claims, f.err
 }
 
-type fakeTenancy struct{ memberships []authcontracts.Membership }
+type fakeTenancy struct {
+	memberships []authcontracts.Membership
+	members     service.MembersPage
+	membersErr  error
+	gotMembers  string
+}
 
 func (f *fakeTenancy) MembershipsFor(context.Context, string) ([]authcontracts.Membership, error) {
 	return f.memberships, nil
 }
 func (f *fakeTenancy) Provision(context.Context, service.ProvisionRequest) error { return nil }
+func (f *fakeTenancy) MembersPage(_ context.Context, managerID, domain string, offset int) (service.MembersPage, error) {
+	f.gotMembers = fmt.Sprintf("%s %s %d", managerID, domain, offset)
+	return f.members, f.membersErr
+}
 
 type fakeSigner struct{}
 
@@ -122,6 +132,9 @@ func (erroringTenancy) MembershipsFor(context.Context, string) ([]authcontracts.
 	return nil, service.ErrTenancyUnavailable
 }
 func (erroringTenancy) Provision(context.Context, service.ProvisionRequest) error { return nil }
+func (erroringTenancy) MembersPage(context.Context, string, string, int) (service.MembersPage, error) {
+	return service.MembersPage{}, service.ErrTenancyUnavailable
+}
 
 func TestJWKSHandler_ServesTheKeySet(t *testing.T) {
 	gw := service.New(&fakeVerifier{}, &fakeTenancy{}, fakeSigner{}, nil, time.Hour)

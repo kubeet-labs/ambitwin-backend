@@ -41,6 +41,8 @@ type ProvisionRequest struct {
 type TenancyClient interface {
 	MembershipsFor(ctx context.Context, accountID string) ([]authcontracts.Membership, error)
 	Provision(ctx context.Context, req ProvisionRequest) error
+	// MembersPage leaves names and emails empty; ErrNotDomainManager when managerID does not manage the domain.
+	MembersPage(ctx context.Context, managerID, domain string, offset int) (MembersPage, error)
 }
 
 type Signer interface {
@@ -52,6 +54,8 @@ type Keycloak interface {
 	PasswordGrant(ctx context.Context, username, password string) (idToken string, err error)
 	CreateUser(ctx context.Context, email, password, name string) error
 	GetUser(ctx context.Context, userID string) (email, name, picture string, err error)
+	// People maps each user id to its person; an id Keycloak does not know is left out.
+	People(ctx context.Context, userIDs []string) (map[string]Person, error)
 	UpdateUser(ctx context.Context, userID, email, name string) error
 	// ResetPassword sets the password without checking the old one; the caller checks it first.
 	ResetPassword(ctx context.Context, userID, newPassword string) error

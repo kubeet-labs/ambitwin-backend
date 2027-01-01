@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -45,6 +46,17 @@ type inviteCodeResponse struct {
 	Code      string `json:"code"`
 	Role      string `json:"role"`
 	ExpiresAt string `json:"expiresAt"`
+}
+
+type memberResponse struct {
+	AccountID string    `json:"accountId"`
+	Role      string    `json:"role"`
+	JoinedAt  time.Time `json:"joinedAt"`
+}
+
+type membersPageResponse struct {
+	Members []memberResponse `json:"members"`
+	HasMore bool             `json:"hasMore"`
 }
 
 func toDomainResponse(d store.Domain) domainResponse {
@@ -89,6 +101,7 @@ func Mount(r chi.Router, svc *service.Service, internalSecret []byte) {
 		r.Use(authcontracts.RequireSignature(internalSecret))
 		r.Get("/internal/memberships", h.internalMemberships)
 		r.Get("/internal/members", h.internalMembers)
+		r.Get("/internal/members-page", h.internalMembersPage)
 		r.Post("/internal/provision", h.internalProvision)
 		r.Post("/internal/domains", h.internalCreateDomain)
 	})
@@ -155,6 +168,30 @@ func (h *handler) internalMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, accountIDs)
+}
+
+func (h *handler) internalMembersPage(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	actorID, domain := query.Get("actorId"), query.Get("domain")
+	offset, err := strconv.Atoi(query.Get("offset"))
+	if err != nil || offset < 0 || !isValidAccountID(actorID) {
+		http.Error(w, "actorId must be a UUID and offset a positive number or 0", http.StatusBadRequest)
+		return
+	}
+	if _, ok := h.managerRole(w, r, actorID, domain); !ok {
+		return
+	}
+
+	members, hasMore, err := h.svc.MembersPage(r.Context(), domain, offset)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	page := membersPageResponse{Members: make([]memberResponse, len(members)), HasMore: hasMore}
+	for i, m := range members {
+		page.Members[i] = memberResponse{AccountID: m.AccountID, Role: m.Role, JoinedAt: m.JoinedAt}
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h *handler) internalCreateDomain(w http.ResponseWriter, r *http.Request) {
