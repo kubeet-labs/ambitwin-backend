@@ -1,5 +1,5 @@
-github.com/cedar-policy/cedar-go v1.9.5 h1:9Hui9T6ZKkPLH2oZ2wzL7QGpTJUrXtiIikREyndktTU=
-github.com/cedar-policy/cedar-go v1.9.5/go.mod h1:xF1pHCQW69SIyMguq5BX1ZP9CwdessfnZELtjUpyW7U=
+github.com/cedar-policy/cedar-go v1.9.6 h1:m5Ajk+L+TgUBiePSWWMRCiThxJqZwmUO6RaIAF/D2Dk=
+github.com/cedar-policy/cedar-go v1.9.6/go.mod h1:xF1pHCQW69SIyMguq5BX1ZP9CwdessfnZELtjUpyW7U=
 github.com/go-json-experiment/json v1.27.2 h1:rZIyqYh+Qq+nEa+Y5iwohr8h7G/MfLJqu2CD4/ZONqM=
 github.com/go-json-experiment/json v1.27.2/go.mod h1:tphK2c80bpPhMOI4v6bIc2xWywPfbqi1Z06+RcrMkDg=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
