@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
 import { readFileSync } from "node:fs";
 import request from "supertest";
@@ -99,6 +99,43 @@ describe("start and stop", () => {
 
   it("stopping a building it never simulated is not an error", () => {
     expect(() => new Simulator().stop("ghost")).not.toThrow();
+  });
+
+  it.each([
+    ["between two sends", 0],
+    ["while a send is in flight", 5_000],
+  ])("sends one batch per tick after a restart %s", async (_name, answerMs) => {
+    jest.useFakeTimers();
+    const send = jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(new Response()), answerMs),
+          ),
+      );
+    try {
+      const simulator = new Simulator();
+      const building = {
+        buildingId: "bldg-3f2b4c5d",
+        sensors: [sensor("temperature")],
+      };
+      simulator.startOrAdd(building);
+      await jest.advanceTimersByTimeAsync(1_000);
+      simulator.stop(building.buildingId);
+      simulator.startOrAdd(building);
+
+      send.mockClear();
+      await jest.advanceTimersByTimeAsync(35_000);
+      expect(send).toHaveBeenCalledTimes(3);
+
+      simulator.stop(building.buildingId);
+      await jest.advanceTimersByTimeAsync(35_000);
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally {
+      send.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });
 

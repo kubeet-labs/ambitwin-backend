@@ -30,7 +30,7 @@ function signedIngest(payload: unknown): Promise<Response> {
 }
 
 export class Simulator {
-  private isRunning: boolean = false;
+  private timer: NodeJS.Timeout | undefined;
   private readonly delay: number = 10000;
   private readonly peopleCountRange: [number, number] = [0, 50];
   private readonly temperatureRange: [number, number] = [18, 30];
@@ -38,7 +38,7 @@ export class Simulator {
 
   public getIsRunning(buildingId: string | string[]): boolean {
     return (
-      this.isRunning &&
+      this.getIsRunningAny() &&
       this.activeBuildings.activeBuildings.some(
         (t) => t.buildingId === buildingId,
       )
@@ -46,15 +46,15 @@ export class Simulator {
   }
 
   public getIsRunningAny(): boolean {
-    return this.isRunning;
+    return this.timer !== undefined;
   }
 
   public start() {
     if (this.activeBuildings.activeBuildings.length === 0) {
       throw new Error("No buildings registered for simulation");
     }
-    if (!this.isRunning) {
-      this.isRunning = true;
+    if (!this.timer) {
+      this.timer = setInterval(() => this.tick(), this.delay);
       this.tick();
     }
   }
@@ -75,20 +75,15 @@ export class Simulator {
         (t) => t.buildingId !== buildingId,
       );
     if (this.activeBuildings.activeBuildings.length === 0) {
-      this.isRunning = false;
+      clearInterval(this.timer);
+      this.timer = undefined;
     }
   }
 
-  private async tick() {
-    if (!this.isRunning) return;
-
-    await Promise.all(
-      this.activeBuildings.activeBuildings.map((building) =>
-        this.sendSignals(building),
-      ),
-    );
-
-    setTimeout(() => this.tick(), this.delay);
+  private tick() {
+    for (const building of this.activeBuildings.activeBuildings) {
+      void this.sendSignals(building);
+    }
   }
 
   private async sendSignals(building: IBuilding) {
