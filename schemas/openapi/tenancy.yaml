@@ -264,7 +264,7 @@ paths:
     post:
       tags: [Domains]
       summary: Create a subdomain
-      description: Needs `business_admin` or higher in the parent.
+      description: Needs `business_admin` or higher in the parent. The caller becomes the subdomain's `business_admin`.
       requestBody:
         required: true
         content:

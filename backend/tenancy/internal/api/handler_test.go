@@ -134,6 +134,16 @@ func TestCreateSubdomain_RequiresBusinessAdminOfParent(t *testing.T) {
 	}
 }
 
+func TestCreateSubdomain_CreatorCanInviteIntoIt(t *testing.T) {
+	r, _ := acmeWith(t, map[string]string{})
+	do(r, userRequest(t, http.MethodPost, "/domains/acme/subdomains", admin, adminOf("acme"), []byte(`{"name":"acme-eng","displayName":"Eng"}`)))
+
+	rec := do(r, userRequest(t, http.MethodPost, "/domains/acme-eng/invite-codes", admin, adminOf("acme"), []byte(`{"role":"business_staff"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("got %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+}
+
 // 404 and not 403: a hidden domain does not exist for who is not in it
 func TestListSubdomains_OnlyForMembersOfTheParent(t *testing.T) {
 	r, _ := acmeWith(t, map[string]string{})

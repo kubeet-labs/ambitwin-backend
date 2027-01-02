@@ -383,7 +383,7 @@ func (h *handler) createSubdomain(w http.ResponseWriter, r *http.Request) {
 	}
 
 	d, err := h.svc.CreateSubdomain(r.Context(), service.CreateSubdomainInput{
-		ParentDomainName: parent, Name: body.Name, DisplayName: body.DisplayName,
+		AccountID: claims.Sub, ParentDomainName: parent, Name: body.Name, DisplayName: body.DisplayName,
 		JoinPolicy: body.JoinPolicy, IsPublic: body.IsPublic,
 	})
 	if err != nil {
