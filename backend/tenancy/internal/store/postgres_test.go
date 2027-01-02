@@ -164,7 +164,8 @@ func TestPostgres_Subdomains_NestAndCascadeOnParentDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create parent: %v", err)
 	}
-	sub, err := st.CreateDomain(ctx, store.Domain{Name: "acme-eng", DisplayName: "Eng", JoinPolicy: "invite-only", ParentID: parent.ID})
+	manager := store.Membership{AccountID: uuidFor(1), Role: "business_admin", JoinedVia: "local"}
+	sub, err := st.CreateDomainWithAdmin(ctx, store.Domain{Name: "acme-eng", DisplayName: "Eng", JoinPolicy: "invite-only", ParentID: parent.ID}, manager)
 	if err != nil {
 		t.Fatalf("create subdomain: %v", err)
 	}

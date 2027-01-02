@@ -90,23 +90,16 @@ func (s *Service) CreateOwnDomain(ctx context.Context, in CreateOwnDomainInput) 
 		return store.Domain{}, err
 	}
 
-	domain := store.Domain{
+	return s.createWithManager(ctx, in.AccountID, store.Domain{
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		JoinPolicy:  policy,
 		IsPublic:    in.IsPublic,
-	}
-	creator := store.Membership{AccountID: in.AccountID, Role: "business_admin", JoinedVia: "local"}
-
-	d, err := s.store.CreateDomainWithAdmin(ctx, domain, creator)
-	if errors.Is(err, store.ErrAlreadyExists) {
-		return store.Domain{}, ErrDomainNameTaken
-	}
-
-	return d, err
+	})
 }
 
 type CreateSubdomainInput struct {
+	AccountID        string
 	ParentDomainName string
 	Name             string
 	DisplayName      string
@@ -124,16 +117,24 @@ func (s *Service) CreateSubdomain(ctx context.Context, in CreateSubdomainInput) 
 		return store.Domain{}, err
 	}
 
-	d, err := s.store.CreateDomain(ctx, store.Domain{
+	return s.createWithManager(ctx, in.AccountID, store.Domain{
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		JoinPolicy:  policy,
 		ParentID:    parent.ID,
 		IsPublic:    in.IsPublic,
 	})
+}
+
+// roles are not inherited from a parent, so every domain a person creates needs its own manager
+func (s *Service) createWithManager(ctx context.Context, accountID string, domain store.Domain) (store.Domain, error) {
+	creator := store.Membership{AccountID: accountID, Role: "business_admin", JoinedVia: "local"}
+
+	d, err := s.store.CreateDomainWithAdmin(ctx, domain, creator)
 	if errors.Is(err, store.ErrAlreadyExists) {
 		return store.Domain{}, ErrDomainNameTaken
 	}
+
 	return d, err
 }
 
